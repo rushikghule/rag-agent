@@ -59,3 +59,4 @@
 3. `OllamaChatClient` calls `/api/chat` with `temperature`, `seed`, `format`, and raises `ChatGenerationError` on HTTP/malformed faults.
 4. `answer_question` returns cited answers when evidence supports them, repairs a single bad citation when fixed on retry, and refuses cleanly when evidence is empty or citations remain invalid.
 5. CLI `rag-assistant ask` prints valid `RagResponse` JSON.
+

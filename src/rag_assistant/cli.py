@@ -18,7 +18,7 @@ from rag_assistant.config import (
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
-from rag_assistant.retrieve import DenseRetriever
+from rag_assistant.retrieve import QdrantRetriever
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -58,7 +58,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     ask_parser = subparsers.add_parser(
         "ask",
-        help="Ask a question using baseline dense RAG with verified citations",
+        help="Ask a question using configured retrieval mode with verified citations",
     )
     ask_parser.add_argument("question", help="Question to answer from the indexed corpus")
     _add_profile_args(ask_parser)
@@ -135,7 +135,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not args.skip_health_check:
                 ensure_healthy(settings)
             embedder = OllamaEmbedder(settings)
-            retriever = DenseRetriever(settings, embedder=embedder)
+            retriever = QdrantRetriever(settings, embedder=embedder)
             chat_client = OllamaChatClient(settings)
             response = answer_question(
                 args.question,

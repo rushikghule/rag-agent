@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 ProfileName = Literal["local", "dev", "eval"]
 RetrievalMode = Literal["dense", "keyword", "hybrid"]
+RerankerKind = Literal["none", "lexical"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 VALID_PROFILES: tuple[ProfileName, ...] = ("local", "dev", "eval")
@@ -52,12 +53,13 @@ class ChunkingSettings(BaseModel):
 
 
 class RetrievalSettings(BaseModel):
-    """Retrieval mode, candidate pool, and score thresholding."""
+    """Retrieval mode, candidate pool, reranker, and score thresholding."""
 
     mode: RetrievalMode = "hybrid"
     candidate_k: int = Field(default=20, ge=1)
     top_k: int = Field(default=5, ge=1)
     score_threshold: float = Field(default=0.0, ge=0.0)
+    reranker: RerankerKind = "none"
 
     @model_validator(mode="after")
     def _validate_limits(self) -> RetrievalSettings:

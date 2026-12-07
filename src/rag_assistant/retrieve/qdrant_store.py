@@ -1,10 +1,10 @@
-"""Embedded Qdrant vector store adapter for hybrid dense+sparse indexing (FR-13 / FR-4)."""
+"""Embedded Qdrant vector store adapter for dense, sparse, and hybrid indexing (FR-4 / FR-15)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from qdrant_client import QdrantClient, models
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 class VectorIndex(Protocol):
-    """Abstract vector index interface used by ingestion and synchronization."""
+    """Abstract vector index interface used by ingestion and retrieval."""
 
     def ensure_ready(self) -> None:
         """Ensure the underlying collection exists with expected schema."""
@@ -46,7 +46,31 @@ class VectorIndex(Protocol):
         top_k: int,
         score_threshold: float = 0.0,
     ) -> list[RetrievedChunk]:
-        """Search indexed chunks by dense vector similarity."""
+        """Search indexed chunks by dense cosine similarity."""
+        ...
+
+    def search_sparse(
+        self,
+        sparse_indices: Sequence[int],
+        sparse_values: Sequence[float],
+        *,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Search indexed chunks by sparse keyword vector."""
+        ...
+
+    def search_hybrid(
+        self,
+        query_vector: Sequence[float],
+        sparse_indices: Sequence[int],
+        sparse_values: Sequence[float],
+        *,
+        candidate_k: int,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Search indexed chunks via dense+sparse prefetch merged with RRF."""
         ...
 
     def count(self) -> int:
@@ -55,7 +79,7 @@ class VectorIndex(Protocol):
 
 
 class QdrantVectorIndex:
-    """Embedded Qdrant implementation supporting dense+sparse vectors and payload metadata."""
+    """Embedded Qdrant implementation supporting dense+sparse vectors and RRF fusion."""
 
     def __init__(
         self,
@@ -159,31 +183,34 @@ class QdrantVectorIndex:
         finally:
             client.close()
 
-    def search_dense(
-        self,
-        query_vector: Sequence[float],
-        *,
-        top_k: int,
-        score_threshold: float = 0.0,
-    ) -> list[RetrievedChunk]:
-        """Return top-k chunks ordered by descending dense cosine similarity."""
-        if top_k < 1:
-            raise ValueError("top_k must be >= 1")
+    def _validate_dense_dim(self, query_vector: Sequence[float]) -> None:
         if len(query_vector) != self._embedding_dimension:
             raise ValueError(
                 f"Query vector dimension {len(query_vector)} != "
                 f"expected {self._embedding_dimension}"
             )
 
+    def _execute_query(
+        self,
+        *,
+        query: Any,
+        limit: int,
+        score_threshold: float,
+        using: str | None = None,
+        prefetch: list[models.Prefetch] | None = None,
+    ) -> list[RetrievedChunk]:
+        if limit < 1:
+            raise ValueError("top_k must be >= 1")
         client = self._open_client()
         try:
             if not client.collection_exists(collection_name=self._collection_name):
                 return []
             response = client.query_points(
                 collection_name=self._collection_name,
-                query=list(query_vector),
-                using=DENSE_VECTOR_NAME,
-                limit=top_k,
+                prefetch=prefetch,
+                query=query,
+                using=using,
+                limit=limit,
                 score_threshold=score_threshold if score_threshold > 0.0 else None,
                 with_payload=True,
             )
@@ -193,6 +220,95 @@ class QdrantVectorIndex:
             ]
         finally:
             client.close()
+
+    def search_dense(
+        self,
+        query_vector: Sequence[float],
+        *,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Return top-k chunks ordered by descending dense cosine similarity."""
+        self._validate_dense_dim(query_vector)
+        return self._execute_query(
+            query=list(query_vector),
+            using=DENSE_VECTOR_NAME,
+            limit=top_k,
+            score_threshold=score_threshold,
+        )
+
+    def search_sparse(
+        self,
+        sparse_indices: Sequence[int],
+        sparse_values: Sequence[float],
+        *,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Return top-k chunks ordered by descending sparse keyword score."""
+        if len(sparse_indices) != len(sparse_values):
+            raise ValueError("sparse_indices and sparse_values must have equal length")
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
+        if not sparse_indices:
+            return []
+        return self._execute_query(
+            query=models.SparseVector(
+                indices=list(sparse_indices),
+                values=list(sparse_values),
+            ),
+            using=SPARSE_VECTOR_NAME,
+            limit=top_k,
+            score_threshold=score_threshold,
+        )
+
+    def search_hybrid(
+        self,
+        query_vector: Sequence[float],
+        sparse_indices: Sequence[int],
+        sparse_values: Sequence[float],
+        *,
+        candidate_k: int,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Return top-k chunks fused from dense and sparse sub-queries using RRF."""
+        self._validate_dense_dim(query_vector)
+        if len(sparse_indices) != len(sparse_values):
+            raise ValueError("sparse_indices and sparse_values must have equal length")
+        if candidate_k < 1:
+            raise ValueError("candidate_k must be >= 1")
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
+
+        if not sparse_indices:
+            return self.search_dense(
+                query_vector,
+                top_k=top_k,
+                score_threshold=score_threshold,
+            )
+
+        prefetch = [
+            models.Prefetch(
+                query=list(query_vector),
+                using=DENSE_VECTOR_NAME,
+                limit=candidate_k,
+            ),
+            models.Prefetch(
+                query=models.SparseVector(
+                    indices=list(sparse_indices),
+                    values=list(sparse_values),
+                ),
+                using=SPARSE_VECTOR_NAME,
+                limit=candidate_k,
+            ),
+        ]
+        return self._execute_query(
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            prefetch=prefetch,
+            limit=top_k,
+            score_threshold=score_threshold,
+        )
 
     def list_chunk_ids(self) -> list[str]:
         """Return sorted chunk_ids currently stored in Qdrant (useful for verification/sync)."""
