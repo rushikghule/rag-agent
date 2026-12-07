@@ -56,3 +56,4 @@ Verify runtime readiness of all local dependencies before serving queries or ing
 5. Incompatible `IndexMetadata` marks `"qdrant"` unhealthy with `rag-assistant reindex` remediation.
 6. `ensure_healthy` raises `StartupHealthError` when unhealthy and returns `HealthReport` when healthy.
 7. CLI `rag-assistant health` returns exit code `0` on healthy and `1` on unhealthy.
+

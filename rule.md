@@ -54,4 +54,5 @@
 | 2026-12-07 | User | Maintain `rule.md` to track feedback and project rules. | Active |
 | 2026-12-07 | User | Selected `qwen3.5:4b` + `qwen3-embedding:0.6b`, Qdrant embedded-first (with Phase 1 RRF spike), FastAPI + HTML/JS SSE UI, and phase-ordered FR-by-FR delivery. | Active |
 | 2026-12-07 | User | Use `rag-agent/` as the Git repository root (`docs/` holds BRD) and enforce clean, standard Python code (strict type hints, docstrings, `ruff`, `pytest`). | Active |
+| 2026-12-07 | User | Selected Option A for FR-14/FR-1: `pypdf` + native MD/TXT structural parser in core deps, `docling` as optional extra (`[project.optional-dependencies].docling`), automatic fallback to `FallbackParser`, and JSON content-hash manifest. | Active |
 
