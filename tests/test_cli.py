@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from rag_assistant.agent import Citation, RagResponse
 from rag_assistant.cli import main
 from rag_assistant.health import StartupHealthError
 from rag_assistant.ingest import SyncReport
+from rag_assistant.retrieve import MetadataFilter
 
 
 def test_cli_config_show_prints_valid_json(capsys: pytest.CaptureFixture[str]) -> None:
@@ -82,11 +84,20 @@ def test_cli_ask_prints_rag_response_json(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`ask` outputs validated RagResponse JSON and exits 0."""
+    """`ask` outputs validated RagResponse JSON and passes optional metadata filters."""
     monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
-    monkeypatch.setattr(
-        "rag_assistant.cli.answer_question",
-        lambda question, settings, retriever, chat_client: RagResponse(
+    captured_filters: list[MetadataFilter | None] = []
+
+    def fake_answer(
+        question: str,
+        settings: object,
+        *,
+        retriever: object,
+        chat_client: object,
+        filters: MetadataFilter | None = None,
+    ) -> RagResponse:
+        captured_filters.append(filters)
+        return RagResponse(
             answer=f"Grounded answer to: {question}",
             citations=[
                 Citation(
@@ -95,11 +106,37 @@ def test_cli_ask_prints_rag_response_json(
                     supporting_excerpt="Grounded excerpt.",
                 )
             ],
-        ),
-    )
+        )
 
-    exit_code = main(["ask", "What is local RAG?", "--profile", "local", "--skip-health-check"])
+    monkeypatch.setattr("rag_assistant.cli.answer_question", fake_answer)
+
+    exit_code = main(
+        [
+            "ask",
+            "What is local RAG?",
+            "--profile",
+            "local",
+            "--skip-health-check",
+            "--source",
+            "doc.md",
+            "--doc-type",
+            "md",
+            "--tag",
+            "policy",
+            "--date-from",
+            "2026-01-01",
+            "--date-to",
+            "2026-12-31",
+        ]
+    )
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["declined"] is False
     assert payload["citations"][0]["chunk_id"] == "doc.md#c0000"
+    assert captured_filters[0] == MetadataFilter(
+        sources=["doc.md"],
+        doc_types=["md"],
+        tags=["policy"],
+        date_from=date(2026, 1, 1),
+        date_to=date(2026, 12, 31),
+    )

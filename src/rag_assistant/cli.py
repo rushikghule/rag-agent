@@ -6,11 +6,13 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 from rag_assistant.agent import ChatGenerationError, OllamaChatClient, answer_question
 from rag_assistant.config import (
     VALID_PROFILES,
+    DocType,
     IndexCompatibilityError,
     ProfileName,
     load_settings,
@@ -18,7 +20,7 @@ from rag_assistant.config import (
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
-from rag_assistant.retrieve import QdrantRetriever
+from rag_assistant.retrieve import MetadataFilter, QdrantRetriever
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -66,6 +68,40 @@ def _build_parser() -> argparse.ArgumentParser:
         "--skip-health-check",
         action="store_true",
         help="Skip Ollama/Qdrant startup health check before querying",
+    )
+    ask_parser.add_argument(
+        "--source",
+        action="append",
+        dest="sources",
+        default=None,
+        help="Filter retrieval by corpus-relative source path (repeatable)",
+    )
+    ask_parser.add_argument(
+        "--doc-type",
+        action="append",
+        dest="doc_types",
+        choices=("pdf", "md", "txt"),
+        default=None,
+        help="Filter retrieval by document type (repeatable)",
+    )
+    ask_parser.add_argument(
+        "--tag",
+        action="append",
+        dest="tags",
+        default=None,
+        help="Filter retrieval by metadata tag (repeatable)",
+    )
+    ask_parser.add_argument(
+        "--date-from",
+        type=date.fromisoformat,
+        default=None,
+        help="Filter documents dated on or after YYYY-MM-DD",
+    )
+    ask_parser.add_argument(
+        "--date-to",
+        type=date.fromisoformat,
+        default=None,
+        help="Filter documents dated on or before YYYY-MM-DD",
     )
 
     return parser
@@ -137,11 +173,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             embedder = OllamaEmbedder(settings)
             retriever = QdrantRetriever(settings, embedder=embedder)
             chat_client = OllamaChatClient(settings)
+            doc_types: list[DocType] | None = args.doc_types
+            metadata_filter = MetadataFilter(
+                sources=args.sources,
+                doc_types=doc_types,
+                date_from=args.date_from,
+                date_to=args.date_to,
+                tags=args.tags,
+            )
+            answer_kwargs = {"filters": metadata_filter} if not metadata_filter.is_empty() else {}
             response = answer_question(
                 args.question,
                 settings,
                 retriever=retriever,
                 chat_client=chat_client,
+                **answer_kwargs,
             )
         except (
             StartupHealthError,

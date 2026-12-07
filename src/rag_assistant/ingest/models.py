@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import date as CalendarDate
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from rag_assistant.config.index_metadata import DocType
+from rag_assistant.config.index_metadata import DocType, date_to_int
 
 ParserKind = Literal["docling", "fallback"]
 
@@ -36,8 +37,15 @@ class ParsedDocument(BaseModel):
     fallback_reason: str | None = None
 
 
+class DocumentMetaSidecar(BaseModel):
+    """Optional `<filename>.meta.json` sidecar defining document date and tags."""
+
+    date: CalendarDate | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
 class DocumentChunk(BaseModel):
-    """Deterministic text chunk with source, page, and section metadata."""
+    """Deterministic text chunk with source, page, section, date, and tag metadata."""
 
     chunk_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
@@ -48,5 +56,12 @@ class DocumentChunk(BaseModel):
     section: str | None = None
     chunk_index: int = Field(ge=0)
     has_table: bool = False
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    doc_date: CalendarDate | None = None
+    doc_date_int: int | None = None
+    updated_at: datetime | None = None
     tags: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def compute_doc_date_int(cls, doc_date: CalendarDate | None) -> int | None:
+        """Convert optional doc_date into YYYYMMDD integer for range filtering."""
+        return date_to_int(doc_date) if doc_date is not None else None

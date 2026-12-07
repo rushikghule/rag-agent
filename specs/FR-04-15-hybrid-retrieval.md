@@ -48,3 +48,4 @@
 4. `LexicalOverlapReranker` promotes chunks with higher query term/phrase coverage and obeys `top_k`.
 5. `QdrantRetriever` with `reranker="lexical"` fetches `candidate_k` candidates, reranks to `top_k`, and enforces `score_threshold`.
 6. `DenseRetriever` remains compatible as a `"dense"` specialization.
+

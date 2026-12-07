@@ -13,7 +13,7 @@ from rag_assistant.agent.schemas import (
     validate_citations,
 )
 from rag_assistant.config import AppSettings
-from rag_assistant.retrieve.models import RetrievedChunk
+from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
 from rag_assistant.retrieve.retriever import QueryRetriever
 
 _SYSTEM_PROMPT = (
@@ -59,12 +59,17 @@ def answer_question(
     *,
     retriever: QueryRetriever,
     chat_client: ChatClient,
+    filters: MetadataFilter | None = None,
 ) -> RagResponse:
     """Retrieve chunks, generate a structured answer, and enforce citation validation."""
     if not question.strip():
         raise ValueError("Question must not be empty")
 
-    chunks = retriever.retrieve(question)
+    chunks = (
+        retriever.retrieve(question, filters=filters)
+        if filters is not None
+        else retriever.retrieve(question)
+    )
     if not chunks:
         return _refusal(
             "I cannot answer this question because no relevant supporting documents were found.",

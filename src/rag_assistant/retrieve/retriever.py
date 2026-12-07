@@ -11,7 +11,7 @@ from rag_assistant.config import (
     assert_index_compatible,
     validate_embedder_settings,
 )
-from rag_assistant.retrieve.models import RetrievedChunk
+from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
 from rag_assistant.retrieve.qdrant_store import QdrantVectorIndex, VectorIndex
 from rag_assistant.retrieve.reranker import ChunkReranker, build_reranker
 from rag_assistant.retrieve.sparse import compute_sparse_vector
@@ -44,6 +44,7 @@ class QueryRetriever(Protocol):
         *,
         top_k: int | None = None,
         score_threshold: float | None = None,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Retrieve ranked chunks relevant to ``query``."""
         ...
@@ -94,6 +95,7 @@ class QdrantRetriever:
         candidate_k: int | None = None,
         score_threshold: float | None = None,
         mode: RetrievalMode | None = None,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Retrieve ranked chunks using dense, keyword, or hybrid RRF mode."""
         if not query.strip():
@@ -131,6 +133,7 @@ class QdrantRetriever:
                 sparse_val,
                 top_k=fetch_k,
                 score_threshold=qdrant_threshold,
+                filters=filters,
             )
         elif resolved_mode == "dense":
             query_vector = self._require_embedder().embed_query(query)
@@ -138,6 +141,7 @@ class QdrantRetriever:
                 query_vector,
                 top_k=fetch_k,
                 score_threshold=qdrant_threshold,
+                filters=filters,
             )
         elif resolved_mode == "hybrid":
             query_vector = self._require_embedder().embed_query(query)
@@ -149,6 +153,7 @@ class QdrantRetriever:
                 candidate_k=max(resolved_candidate_k, fetch_k),
                 top_k=fetch_k,
                 score_threshold=qdrant_threshold,
+                filters=filters,
             )
         else:
             raise ValueError(f"Unsupported retrieval mode: {resolved_mode}")

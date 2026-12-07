@@ -12,6 +12,7 @@ from rag_assistant.config.index_metadata import (
     IndexMetadataStore,
     assert_index_compatible,
     chunk_point_id,
+    date_to_int,
     reindex_collection,
     validate_embedder_settings,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "StorageSettings",
     "assert_index_compatible",
     "chunk_point_id",
+    "date_to_int",
     "default_config_dir",
     "load_settings",
     "reindex_collection",

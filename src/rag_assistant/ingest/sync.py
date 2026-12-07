@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Protocol
 
 from pydantic import BaseModel, Field
@@ -18,7 +19,8 @@ from rag_assistant.ingest.chunker import chunk_document
 from rag_assistant.ingest.manifest import (
     ManifestEntry,
     ManifestStore,
-    compute_file_sha256,
+    compute_document_fingerprint,
+    load_document_sidecar,
     plan_corpus_sync,
 )
 from rag_assistant.ingest.parsers import (
@@ -117,10 +119,17 @@ def sync_corpus(
 
     for file_path in plan.to_ingest:
         rel_path = file_path.relative_to(settings.storage.corpus_dir).as_posix()
-        sha256 = compute_file_sha256(file_path)
+        sha256 = compute_document_fingerprint(file_path)
         size_bytes = file_path.stat().st_size
+        doc_date, tags = load_document_sidecar(file_path)
         parsed = doc_parser.parse(file_path, source_name=rel_path, content_hash=sha256)
-        chunks = chunk_document(parsed, settings.chunking)
+        chunks = chunk_document(
+            parsed,
+            settings.chunking,
+            doc_date=doc_date,
+            tags=tags,
+            updated_at=datetime.now(UTC),
+        )
 
         dense_vectors = embedder.embed_documents([chunk.text for chunk in chunks])
         if len(dense_vectors) != len(chunks):

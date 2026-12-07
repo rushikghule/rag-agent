@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date, datetime
+
 from rag_assistant.config.settings import ChunkingSettings
 from rag_assistant.ingest.models import DocumentChunk, ParsedDocument
 
@@ -68,10 +71,19 @@ def _split_section_text(text: str, chunk_size: int, chunk_overlap: int) -> list[
     return pieces
 
 
-def chunk_document(document: ParsedDocument, settings: ChunkingSettings) -> list[DocumentChunk]:
-    """Chunk a ParsedDocument deterministically while preserving source/page/section metadata."""
+def chunk_document(
+    document: ParsedDocument,
+    settings: ChunkingSettings,
+    *,
+    doc_date: date | None = None,
+    tags: Sequence[str] = (),
+    updated_at: datetime | None = None,
+) -> list[DocumentChunk]:
+    """Chunk a ParsedDocument deterministically while preserving provenance metadata."""
     chunks: list[DocumentChunk] = []
     chunk_index = 0
+    doc_date_int = DocumentChunk.compute_doc_date_int(doc_date)
+    clean_tags = [tag.strip() for tag in tags if tag.strip()]
 
     for section in document.sections:
         for piece in _split_section_text(
@@ -90,6 +102,10 @@ def chunk_document(document: ParsedDocument, settings: ChunkingSettings) -> list
                     section=section.section,
                     chunk_index=chunk_index,
                     has_table=section.has_table,
+                    doc_date=doc_date,
+                    doc_date_int=doc_date_int,
+                    updated_at=updated_at,
+                    tags=list(clean_tags),
                 )
             )
             chunk_index += 1

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -22,6 +22,11 @@ INDEX_SCHEMA_VERSION = 1
 def chunk_point_id(chunk_id: str) -> str:
     """Derive a deterministic UUID string for Qdrant from a chunk_id."""
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, chunk_id))
+
+
+def date_to_int(value: date) -> int:
+    """Convert a calendar date into a sortable YYYYMMDD integer."""
+    return value.year * 10000 + value.month * 100 + value.day
 
 
 def validate_embedder_settings(

@@ -12,11 +12,53 @@ from rag_assistant.config.index_metadata import (
     DENSE_VECTOR_NAME,
     SPARSE_VECTOR_NAME,
     chunk_point_id,
+    date_to_int,
 )
-from rag_assistant.retrieve.models import RetrievedChunk
+from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
 
 if TYPE_CHECKING:
     from rag_assistant.ingest.models import DocumentChunk
+
+
+def build_qdrant_filter(filters: MetadataFilter | None) -> models.Filter | None:
+    """Translate MetadataFilter into a Qdrant Filter, or return None when empty."""
+    if filters is None or filters.is_empty():
+        return None
+
+    conditions: list[models.Condition] = []
+    if filters.sources:
+        conditions.append(
+            models.FieldCondition(
+                key="source",
+                match=models.MatchAny(any=list(filters.sources)),
+            )
+        )
+    if filters.doc_types:
+        conditions.append(
+            models.FieldCondition(
+                key="doc_type",
+                match=models.MatchAny(any=list(filters.doc_types)),
+            )
+        )
+    if filters.tags:
+        conditions.append(
+            models.FieldCondition(
+                key="tags",
+                match=models.MatchAny(any=list(filters.tags)),
+            )
+        )
+    if filters.date_from is not None or filters.date_to is not None:
+        conditions.append(
+            models.FieldCondition(
+                key="doc_date_int",
+                range=models.Range(
+                    gte=date_to_int(filters.date_from) if filters.date_from is not None else None,
+                    lte=date_to_int(filters.date_to) if filters.date_to is not None else None,
+                ),
+            )
+        )
+
+    return models.Filter(must=conditions) if conditions else None
 
 
 class VectorIndex(Protocol):
@@ -45,6 +87,7 @@ class VectorIndex(Protocol):
         *,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Search indexed chunks by dense cosine similarity."""
         ...
@@ -56,6 +99,7 @@ class VectorIndex(Protocol):
         *,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Search indexed chunks by sparse keyword vector."""
         ...
@@ -69,6 +113,7 @@ class VectorIndex(Protocol):
         candidate_k: int,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Search indexed chunks via dense+sparse prefetch merged with RRF."""
         ...
@@ -198,6 +243,7 @@ class QdrantVectorIndex:
         score_threshold: float,
         using: str | None = None,
         prefetch: list[models.Prefetch] | None = None,
+        query_filter: models.Filter | None = None,
     ) -> list[RetrievedChunk]:
         if limit < 1:
             raise ValueError("top_k must be >= 1")
@@ -210,6 +256,7 @@ class QdrantVectorIndex:
                 prefetch=prefetch,
                 query=query,
                 using=using,
+                query_filter=query_filter,
                 limit=limit,
                 score_threshold=score_threshold if score_threshold > 0.0 else None,
                 with_payload=True,
@@ -227,6 +274,7 @@ class QdrantVectorIndex:
         *,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Return top-k chunks ordered by descending dense cosine similarity."""
         self._validate_dense_dim(query_vector)
@@ -235,6 +283,7 @@ class QdrantVectorIndex:
             using=DENSE_VECTOR_NAME,
             limit=top_k,
             score_threshold=score_threshold,
+            query_filter=build_qdrant_filter(filters),
         )
 
     def search_sparse(
@@ -244,6 +293,7 @@ class QdrantVectorIndex:
         *,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Return top-k chunks ordered by descending sparse keyword score."""
         if len(sparse_indices) != len(sparse_values):
@@ -260,6 +310,7 @@ class QdrantVectorIndex:
             using=SPARSE_VECTOR_NAME,
             limit=top_k,
             score_threshold=score_threshold,
+            query_filter=build_qdrant_filter(filters),
         )
 
     def search_hybrid(
@@ -271,6 +322,7 @@ class QdrantVectorIndex:
         candidate_k: int,
         top_k: int,
         score_threshold: float = 0.0,
+        filters: MetadataFilter | None = None,
     ) -> list[RetrievedChunk]:
         """Return top-k chunks fused from dense and sparse sub-queries using RRF."""
         self._validate_dense_dim(query_vector)
@@ -286,12 +338,15 @@ class QdrantVectorIndex:
                 query_vector,
                 top_k=top_k,
                 score_threshold=score_threshold,
+                filters=filters,
             )
 
+        qdrant_filter = build_qdrant_filter(filters)
         prefetch = [
             models.Prefetch(
                 query=list(query_vector),
                 using=DENSE_VECTOR_NAME,
+                filter=qdrant_filter,
                 limit=candidate_k,
             ),
             models.Prefetch(
@@ -300,12 +355,14 @@ class QdrantVectorIndex:
                     values=list(sparse_values),
                 ),
                 using=SPARSE_VECTOR_NAME,
+                filter=qdrant_filter,
                 limit=candidate_k,
             ),
         ]
         return self._execute_query(
             query=models.FusionQuery(fusion=models.Fusion.RRF),
             prefetch=prefetch,
+            query_filter=qdrant_filter,
             limit=top_k,
             score_threshold=score_threshold,
         )

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from rag_assistant.retrieve.models import RetrievedChunk
-from rag_assistant.retrieve.qdrant_store import QdrantVectorIndex, VectorIndex
+from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
+from rag_assistant.retrieve.qdrant_store import QdrantVectorIndex, VectorIndex, build_qdrant_filter
 from rag_assistant.retrieve.reranker import (
     ChunkReranker,
     LexicalOverlapReranker,
@@ -21,12 +21,14 @@ __all__ = [
     "ChunkReranker",
     "DenseRetriever",
     "LexicalOverlapReranker",
+    "MetadataFilter",
     "QdrantRetriever",
     "QdrantVectorIndex",
     "QueryEmbedder",
     "QueryRetriever",
     "RetrievedChunk",
     "VectorIndex",
+    "build_qdrant_filter",
     "build_reranker",
     "compute_sparse_vector",
 ]
