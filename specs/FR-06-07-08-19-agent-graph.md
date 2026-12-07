@@ -61,3 +61,4 @@
 6. Exceeding `max_steps`, `token_budget`, or `timeout_seconds` returns graceful refusal (`budget_exceeded: ...`, FR-19).
 7. Multi-turn follow-up history rewrites query before routing and retrieval (FR-17).
 8. Observability trace captures all visited steps with IDs, scores, and decisions (NFR-4).
+

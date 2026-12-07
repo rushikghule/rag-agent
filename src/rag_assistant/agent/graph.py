@@ -91,7 +91,7 @@ class AgentState(TypedDict, total=False):
     history: list[ChatTurn]
     filters: MetadataFilter | None
     standalone_query: str
-    route: RouteKind
+    route: RouteKind | None
     active_queries: list[str]
     retrieved_chunks: list[RetrievedChunk]
     graded_chunks: list[RetrievedChunk]
@@ -419,8 +419,14 @@ def build_rag_graph(
             tokens_used=budget_chat.tokens_used,
             node_started_at=t0,
         )
+        updated_history = [
+            *list(state.get("history") or []),
+            ChatTurn(role="user", content=state["question"]),
+            ChatTurn(role="assistant", content=response.answer),
+        ]
         return {
             "response": response,
+            "history": updated_history,
             "tokens_used": budget_chat.tokens_used,
             "steps_taken": steps,
             "trace": trace,
@@ -778,8 +784,14 @@ def build_rag_graph(
             chunks=cited_chunks,
         )
         if verification.supported:
+            updated_history = [
+                *list(state.get("history") or []),
+                ChatTurn(role="user", content=state["question"]),
+                ChatTurn(role="assistant", content=draft.answer),
+            ]
             return {
                 "response": draft,
+                "history": updated_history,
                 "tokens_used": budget_chat.tokens_used,
                 "steps_taken": steps,
                 "trace": trace,
@@ -816,8 +828,14 @@ def build_rag_graph(
             tokens_used=state.get("tokens_used", 0),
             node_started_at=t0,
         )
+        updated_history = [
+            *list(state.get("history") or []),
+            ChatTurn(role="user", content=state["question"]),
+            ChatTurn(role="assistant", content=response.answer),
+        ]
         return {
             "response": response,
+            "history": updated_history,
             "steps_taken": steps,
             "trace": trace,
         }
@@ -937,19 +955,40 @@ def run_agent(
         chat_client=chat_client,
         checkpointer=checkpointer,
     )
+    config: dict[str, Any] = {"recursion_limit": max(25, settings.agent.max_steps * 3)}
+    if thread_id:
+        config["configurable"] = {"thread_id": thread_id}
+
+    resolved_history = list(history)
+    if not resolved_history and checkpointer is not None:
+        snapshot = compiled.get_state(config)
+        prior_raw = (snapshot.values or {}).get("history") if snapshot else None
+        if prior_raw:
+            resolved_history = [
+                turn if isinstance(turn, ChatTurn) else ChatTurn.model_validate(turn)
+                for turn in prior_raw
+            ]
+
     initial_state: AgentState = {
         "question": question.strip(),
-        "history": list(history),
+        "history": resolved_history,
         "filters": filters,
+        "standalone_query": "",
+        "route": None,
+        "active_queries": [],
+        "retrieved_chunks": [],
+        "graded_chunks": [],
         "retry_count": 0,
+        "draft_response": None,
+        "response": None,
+        "refusal_reason": None,
+        "refusal_message": None,
+        "injection_flagged": False,
         "steps_taken": 0,
         "tokens_used": 0,
         "started_at": time.monotonic(),
         "trace": [],
     }
-    config: dict[str, Any] = {"recursion_limit": max(25, settings.agent.max_steps * 3)}
-    if thread_id:
-        config["configurable"] = {"thread_id": thread_id}
 
     final_state: AgentState = compiled.invoke(initial_state, config=config)
     response = final_state.get("response") or RagResponse(

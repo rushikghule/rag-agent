@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -12,16 +13,22 @@ from pathlib import Path
 from rag_assistant.agent import (
     ChatGenerationError,
     OllamaChatClient,
+    PromptInjectionError,
+    SensitiveActionRequest,
     answer_question,
+    open_sqlite_checkpointer,
+    request_sensitive_action,
+    resume_sensitive_action,
     run_agent,
 )
 from rag_assistant.config import (
     VALID_PROFILES,
+    AppSettings,
     DocType,
     IndexCompatibilityError,
+    IndexMetadataStore,
     ProfileName,
     load_settings,
-    reindex_collection,
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
@@ -45,6 +52,23 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Rebuild the vector collection and index metadata for the active profile",
     )
     _add_profile_args(reindex_parser)
+    reindex_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Explicitly approve reindexing without an interactive confirmation prompt",
+    )
+
+    delete_parser = subparsers.add_parser(
+        "delete-doc",
+        help="Delete a corpus document and its vectors after explicit approval",
+    )
+    delete_parser.add_argument("source", help="Corpus-relative path to delete")
+    _add_profile_args(delete_parser)
+    delete_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Explicitly approve deletion without an interactive confirmation prompt",
+    )
 
     health_parser = subparsers.add_parser(
         "health",
@@ -118,6 +142,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Use single-shot baseline RAG instead of the LangGraph agent",
     )
+    ask_parser.add_argument(
+        "--thread-id",
+        default=None,
+        help="Optional conversation thread ID to persist and resume multi-turn state",
+    )
 
     return parser
 
@@ -137,6 +166,48 @@ def _add_profile_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _run_hitl_action(
+    request: SensitiveActionRequest,
+    settings: AppSettings,
+    *,
+    auto_approve: bool,
+) -> tuple[bool, dict[str, object]]:
+    """Pause via LangGraph interrupt() and resume with explicit CLI/interactive approval."""
+    thread_id = f"cli-{request.action}-{uuid.uuid4().hex[:8]}"
+    with open_sqlite_checkpointer(settings) as checkpointer:
+        pending = request_sensitive_action(
+            request,
+            settings,
+            checkpointer=checkpointer,
+            thread_id=thread_id,
+        )
+        if pending.status != "pending_approval":
+            return pending.status == "executed", pending.model_dump(mode="json")
+
+        approved = auto_approve
+        reason = "Approved via --yes" if auto_approve else ""
+        if not auto_approve:
+            try:
+                answer = input(
+                    f"Approve sensitive action '{request.action}' on '{request.target}'? [y/N]: "
+                )
+                approved = answer.strip().lower() in {"y", "yes"}
+                if not approved:
+                    reason = "Declined at interactive confirmation prompt"
+            except EOFError:
+                approved = False
+                reason = "No interactive approval received (--yes not provided)"
+
+        outcome = resume_sensitive_action(
+            thread_id,
+            approved=approved,
+            reason=reason,
+            settings=settings,
+            checkpointer=checkpointer,
+        )
+        return outcome.status == "executed", outcome.model_dump(mode="json")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
     parser = _build_parser()
@@ -151,15 +222,47 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "reindex":
         settings = load_settings(profile=profile, config_dir=config_dir)
-        metadata = reindex_collection(settings)
+        req = SensitiveActionRequest(
+            action="reindex_corpus",
+            target=settings.storage.collection_name,
+            reason="CLI reindex request",
+        )
+        try:
+            ok, outcome_payload = _run_hitl_action(req, settings, auto_approve=bool(args.yes))
+        except (PromptInjectionError, ValueError) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
+        if not ok:
+            print(json.dumps(outcome_payload, indent=2), file=sys.stderr)
+            return 1
+        metadata = IndexMetadataStore(
+            settings.storage.qdrant_path,
+            settings.storage.collection_name,
+        ).read()
         payload = {
             "status": "reindexed",
             "profile": settings.profile,
             "qdrant_path": str(settings.storage.qdrant_path),
-            "metadata": json.loads(metadata.model_dump_json()),
+            "metadata": json.loads(metadata.model_dump_json()) if metadata else None,
+            "outcome": outcome_payload,
         }
         print(json.dumps(payload, indent=2))
         return 0
+
+    if args.command == "delete-doc":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        req = SensitiveActionRequest(
+            action="delete_document",
+            target=args.source,
+            reason="CLI delete-doc request",
+        )
+        try:
+            ok, outcome_payload = _run_hitl_action(req, settings, auto_approve=bool(args.yes))
+        except (PromptInjectionError, ValueError) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
+        print(json.dumps(outcome_payload, indent=2), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
 
     if args.command == "health":
         settings = load_settings(profile=profile, config_dir=config_dir)
@@ -208,13 +311,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(response.model_dump_json(indent=2))
                 return 0
 
-            result = run_agent(
-                args.question,
-                settings,
-                retriever=retriever,
-                chat_client=chat_client,
-                **answer_kwargs,
-            )
+            if args.thread_id:
+                with open_sqlite_checkpointer(settings) as checkpointer:
+                    result = run_agent(
+                        args.question,
+                        settings,
+                        retriever=retriever,
+                        chat_client=chat_client,
+                        checkpointer=checkpointer,
+                        thread_id=args.thread_id,
+                        **answer_kwargs,
+                    )
+            else:
+                result = run_agent(
+                    args.question,
+                    settings,
+                    retriever=retriever,
+                    chat_client=chat_client,
+                    **answer_kwargs,
+                )
         except (
             StartupHealthError,
             IndexCompatibilityError,

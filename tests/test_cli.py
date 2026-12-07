@@ -31,12 +31,17 @@ def test_cli_reindex_builds_collection_in_configured_path(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`reindex` creates the Qdrant collection and metadata using active overrides."""
+    """`reindex --yes` creates the Qdrant collection and metadata; without approval it rejects."""
     qdrant_dir = tmp_path / "qdrant_cli"
     monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(qdrant_dir))
     monkeypatch.setenv("RAG_STORAGE__COLLECTION_NAME", "cli_kb")
 
-    exit_code = main(["reindex", "--profile", "dev"])
+    # Without --yes (and non-interactive stdin), HITL interrupt rejects reindex cleanly.
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    assert main(["reindex", "--profile", "dev"]) == 1
+    assert json.loads(capsys.readouterr().err)["status"] == "rejected"
+
+    exit_code = main(["reindex", "--profile", "dev", "--yes"])
     captured = capsys.readouterr()
 
     assert exit_code == 0
@@ -172,3 +177,27 @@ def test_cli_ask_agent_with_trace(
     assert payload["route"] == "direct_answer"
     assert payload["response"]["answer"] == "Hello!"
     assert payload["trace"][0]["node"] == "contextualize"
+
+
+def test_cli_delete_doc_requires_approval(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`delete-doc` rejects without approval and deletes corpus file with `--yes`."""
+    corpus_dir = tmp_path / "corpus"
+    corpus_dir.mkdir()
+    target = corpus_dir / "temp.md"
+    target.write_text("# Temp\nDelete me.", encoding="utf-8")
+
+    monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
+    monkeypatch.setenv("RAG_STORAGE__CORPUS_DIR", str(corpus_dir))
+
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    assert main(["delete-doc", "temp.md", "--profile", "local"]) == 1
+    assert target.is_file()
+    assert json.loads(capsys.readouterr().err)["status"] == "rejected"
+
+    assert main(["delete-doc", "temp.md", "--profile", "local", "--yes"]) == 0
+    assert not target.exists()
+    assert json.loads(capsys.readouterr().out)["status"] == "executed"
