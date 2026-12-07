@@ -9,6 +9,9 @@ dependencies = [
     "qdrant-client>=1.13,<2.0",
 ]
 
+[project.scripts]
+rag-assistant = "rag_assistant.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3,<9.0",
@@ -42,5 +45,5 @@ ignore = []
 known-first-party = ["rag_assistant"]
 
 [tool.ruff.format]
-line-ending = "auto"
+line-ending = "lf"
 

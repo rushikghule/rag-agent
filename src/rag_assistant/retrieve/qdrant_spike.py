@@ -9,8 +9,8 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
-DENSE_VECTOR_NAME = "dense"
-SPARSE_VECTOR_NAME = "sparse"
+from rag_assistant.config.index_metadata import DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
+
 DEFAULT_COLLECTION = "rrf_spike"
 
 

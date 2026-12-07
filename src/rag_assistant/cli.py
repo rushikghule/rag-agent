@@ -1,0 +1,83 @@
+"""Command-line interface for the Local Agentic RAG Knowledge Assistant."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+from rag_assistant.config import (
+    VALID_PROFILES,
+    ProfileName,
+    load_settings,
+    reindex_collection,
+)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rag-assistant",
+        description="Local Agentic RAG Knowledge Assistant CLI",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    config_parser = subparsers.add_parser("config", help="Inspect configuration profiles")
+    config_sub = config_parser.add_subparsers(dest="config_action", required=True)
+    show_parser = config_sub.add_parser("show", help="Print resolved configuration JSON")
+    _add_profile_args(show_parser)
+
+    reindex_parser = subparsers.add_parser(
+        "reindex",
+        help="Rebuild the vector collection and index metadata for the active profile",
+    )
+    _add_profile_args(reindex_parser)
+
+    return parser
+
+
+def _add_profile_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--profile",
+        choices=VALID_PROFILES,
+        default=None,
+        help="Configuration profile (defaults to RAG_PROFILE or 'local')",
+    )
+    parser.add_argument(
+        "--config-dir",
+        type=Path,
+        default=None,
+        help="Optional directory containing <profile>.toml files",
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI and return a process exit code."""
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    profile: ProfileName | None = args.profile
+    config_dir: Path | None = args.config_dir
+
+    if args.command == "config" and args.config_action == "show":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        print(settings.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "reindex":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        metadata = reindex_collection(settings)
+        payload = {
+            "status": "reindexed",
+            "profile": settings.profile,
+            "qdrant_path": str(settings.storage.qdrant_path),
+            "metadata": json.loads(metadata.model_dump_json()),
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    parser.error(f"Unsupported command: {args.command}")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

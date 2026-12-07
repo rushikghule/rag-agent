@@ -1,0 +1,31 @@
+profile = "eval"
+
+[privacy]
+allow_outbound = false
+
+[ollama]
+base_url = "http://127.0.0.1:11434"
+generator_model = "qwen3.5:4b"
+embedding_model = "qwen3-embedding:0.6b"
+embedding_dimension = 1024
+temperature = 0.0
+seed = 42
+
+[chunking]
+chunk_size = 512
+chunk_overlap = 64
+
+[retrieval]
+mode = "hybrid"
+candidate_k = 20
+top_k = 5
+score_threshold = 0.0
+
+[storage]
+qdrant_path = "storage/qdrant_eval"
+corpus_dir = "data/eval_corpus"
+collection_name = "knowledge_base_eval"
+
+[logging]
+level = "INFO"
+
