@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 from qdrant_client import QdrantClient, models
 
 from rag_assistant.config.index_metadata import DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
+from rag_assistant.ingest.models import chunk_point_id
 
 DEFAULT_COLLECTION = "rrf_spike"
 
@@ -102,7 +102,7 @@ def _ensure_collection(client: QdrantClient, collection_name: str, dense_dim: in
 
 def _to_point(doc: SpikeDocument) -> models.PointStruct:
     """Convert a SpikeDocument into a Qdrant PointStruct with deterministic UUID."""
-    point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, doc.chunk_id))
+    point_id = chunk_point_id(doc.chunk_id)
     return models.PointStruct(
         id=point_id,
         vector={

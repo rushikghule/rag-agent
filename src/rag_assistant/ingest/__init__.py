@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rag_assistant.ingest.chunker import chunk_document
 from rag_assistant.ingest.manifest import (
     MANIFEST_SCHEMA_VERSION,
     CorpusPlan,
@@ -13,10 +14,12 @@ from rag_assistant.ingest.manifest import (
 )
 from rag_assistant.ingest.models import (
     DocType,
+    DocumentChunk,
     DocumentParseError,
     DocumentSection,
     ParsedDocument,
     ParserKind,
+    chunk_point_id,
 )
 from rag_assistant.ingest.parsers import (
     CompositeDocumentParser,
@@ -27,14 +30,17 @@ from rag_assistant.ingest.parsers import (
     detect_doc_type,
     scan_supported_files,
 )
+from rag_assistant.ingest.sync import DenseEmbedder, SyncReport, sync_corpus
 
 __all__ = [
     "MANIFEST_SCHEMA_VERSION",
     "CompositeDocumentParser",
     "CorpusPlan",
+    "DenseEmbedder",
     "DocType",
     "DoclingParser",
     "DoclingUnavailableError",
+    "DocumentChunk",
     "DocumentParseError",
     "DocumentParser",
     "DocumentSection",
@@ -44,8 +50,12 @@ __all__ = [
     "ManifestStore",
     "ParsedDocument",
     "ParserKind",
+    "SyncReport",
+    "chunk_document",
+    "chunk_point_id",
     "compute_file_sha256",
     "detect_doc_type",
     "plan_corpus_sync",
     "scan_supported_files",
+    "sync_corpus",
 ]

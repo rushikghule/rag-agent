@@ -65,3 +65,4 @@
 4. `CompositeDocumentParser` uses primary `DoclingParser` when available and falls back cleanly on missing `docling` or conversion failure, recording `fallback_reason`.
 5. `compute_file_sha256` and `ManifestStore` persist deterministically and atomically.
 6. `plan_corpus_sync` accurately classifies new, unchanged, modified, and deleted files.
+

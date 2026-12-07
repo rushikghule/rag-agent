@@ -1,0 +1,169 @@
+"""Embedded Qdrant vector store adapter for hybrid dense+sparse indexing (FR-13 / FR-4)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Protocol
+
+from qdrant_client import QdrantClient, models
+
+from rag_assistant.config.index_metadata import DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
+from rag_assistant.ingest.models import DocumentChunk, chunk_point_id
+
+
+class VectorIndex(Protocol):
+    """Abstract vector index interface used by ingestion and synchronization."""
+
+    def ensure_ready(self) -> None:
+        """Ensure the underlying collection exists with expected schema."""
+        ...
+
+    def upsert_chunks(
+        self,
+        chunks: Sequence[DocumentChunk],
+        dense_vectors: Sequence[Sequence[float]],
+        sparse_vectors: Sequence[tuple[list[int], list[float]]],
+    ) -> None:
+        """Insert or update chunk vectors and payloads."""
+        ...
+
+    def delete_chunks(self, chunk_ids: Sequence[str]) -> None:
+        """Delete vectors associated with the given ``chunk_ids``."""
+        ...
+
+    def count(self) -> int:
+        """Return total indexed point count."""
+        ...
+
+
+class QdrantVectorIndex:
+    """Embedded Qdrant implementation supporting dense+sparse vectors and payload metadata."""
+
+    def __init__(
+        self,
+        qdrant_path: Path,
+        collection_name: str,
+        embedding_dimension: int,
+    ) -> None:
+        self._qdrant_path = qdrant_path
+        self._collection_name = collection_name
+        self._embedding_dimension = embedding_dimension
+
+    def _open_client(self) -> QdrantClient:
+        self._qdrant_path.mkdir(parents=True, exist_ok=True)
+        return QdrantClient(path=str(self._qdrant_path))
+
+    def ensure_ready(self) -> None:
+        """Create the hybrid collection if it does not yet exist."""
+        client = self._open_client()
+        try:
+            if client.collection_exists(collection_name=self._collection_name):
+                return
+            client.create_collection(
+                collection_name=self._collection_name,
+                vectors_config={
+                    DENSE_VECTOR_NAME: models.VectorParams(
+                        size=self._embedding_dimension,
+                        distance=models.Distance.COSINE,
+                    )
+                },
+                sparse_vectors_config={
+                    SPARSE_VECTOR_NAME: models.SparseVectorParams(),
+                },
+            )
+        finally:
+            client.close()
+
+    def upsert_chunks(
+        self,
+        chunks: Sequence[DocumentChunk],
+        dense_vectors: Sequence[Sequence[float]],
+        sparse_vectors: Sequence[tuple[list[int], list[float]]],
+    ) -> None:
+        """Upsert chunk dense/sparse vectors and metadata payloads into Qdrant."""
+        if not chunks:
+            return
+        if not (len(chunks) == len(dense_vectors) == len(sparse_vectors)):
+            raise ValueError("chunks, dense_vectors, and sparse_vectors must have equal length")
+
+        points: list[models.PointStruct] = []
+        for chunk, dense, (sparse_idx, sparse_val) in zip(
+            chunks, dense_vectors, sparse_vectors, strict=True
+        ):
+            if len(dense) != self._embedding_dimension:
+                raise ValueError(
+                    f"Dense vector dimension {len(dense)} != expected {self._embedding_dimension}"
+                )
+            payload = chunk.model_dump(mode="json")
+            points.append(
+                models.PointStruct(
+                    id=chunk_point_id(chunk.chunk_id),
+                    vector={
+                        DENSE_VECTOR_NAME: list(dense),
+                        SPARSE_VECTOR_NAME: models.SparseVector(
+                            indices=list(sparse_idx),
+                            values=list(sparse_val),
+                        ),
+                    },
+                    payload=payload,
+                )
+            )
+
+        client = self._open_client()
+        try:
+            client.upsert(collection_name=self._collection_name, points=points)
+        finally:
+            client.close()
+
+    def delete_chunks(self, chunk_ids: Sequence[str]) -> None:
+        """Delete Qdrant points matching ``chunk_ids``."""
+        if not chunk_ids:
+            return
+        point_ids = [chunk_point_id(cid) for cid in chunk_ids]
+        client = self._open_client()
+        try:
+            if not client.collection_exists(collection_name=self._collection_name):
+                return
+            client.delete(
+                collection_name=self._collection_name,
+                points_selector=models.PointIdsList(points=point_ids),
+            )
+        finally:
+            client.close()
+
+    def count(self) -> int:
+        """Return number of indexed chunks in the collection."""
+        client = self._open_client()
+        try:
+            if not client.collection_exists(collection_name=self._collection_name):
+                return 0
+            return int(client.count(collection_name=self._collection_name).count)
+        finally:
+            client.close()
+
+    def list_chunk_ids(self) -> list[str]:
+        """Return sorted chunk_ids currently stored in Qdrant (useful for verification/sync)."""
+        client = self._open_client()
+        try:
+            if not client.collection_exists(collection_name=self._collection_name):
+                return []
+            chunk_ids: list[str] = []
+            offset: object = None
+            while True:
+                records, offset = client.scroll(
+                    collection_name=self._collection_name,
+                    limit=256,
+                    offset=offset,
+                    with_payload=["chunk_id"],
+                    with_vectors=False,
+                )
+                for record in records:
+                    payload = record.payload or {}
+                    if "chunk_id" in payload:
+                        chunk_ids.append(str(payload["chunk_id"]))
+                if offset is None:
+                    break
+            return sorted(chunk_ids)
+        finally:
+            client.close()
