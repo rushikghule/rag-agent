@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from rag_assistant.config import (
     VALID_PROFILES,
+    IndexCompatibilityError,
     ProfileName,
     load_settings,
     reindex_collection,
 )
-from rag_assistant.health import run_health_check
+from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
+from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -39,6 +42,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Verify Ollama, required model tags, and embedded Qdrant readiness",
     )
     _add_profile_args(health_parser)
+
+    ingest_parser = subparsers.add_parser(
+        "ingest",
+        help="Incrementally parse, chunk, and embed corpus documents",
+    )
+    _add_profile_args(ingest_parser)
+    ingest_parser.add_argument(
+        "--skip-health-check",
+        action="store_true",
+        help="Skip Ollama/Qdrant startup health check before ingesting",
+    )
 
     return parser
 
@@ -87,6 +101,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = run_health_check(settings)
         print(report.model_dump_json(indent=2))
         return 0 if report.status == "healthy" else 1
+
+    if args.command == "ingest":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        try:
+            if not args.skip_health_check:
+                ensure_healthy(settings)
+            embedder = OllamaEmbedder(settings)
+            report = sync_corpus(settings, embedder=embedder)
+        except (StartupHealthError, IndexCompatibilityError, EmbeddingError) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
+        print(report.model_dump_json(indent=2))
+        return 0
 
     parser.error(f"Unsupported command: {args.command}")
     return 2

@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from rag_assistant.ingest.chunker import chunk_document
+from rag_assistant.ingest.embedder import (
+    EmbeddingError,
+    OllamaEmbedder,
+    validate_embedder_settings,
+)
 from rag_assistant.ingest.manifest import (
     MANIFEST_SCHEMA_VERSION,
     CorpusPlan,
@@ -44,10 +49,12 @@ __all__ = [
     "DocumentParseError",
     "DocumentParser",
     "DocumentSection",
+    "EmbeddingError",
     "FallbackParser",
     "IngestionManifest",
     "ManifestEntry",
     "ManifestStore",
+    "OllamaEmbedder",
     "ParsedDocument",
     "ParserKind",
     "SyncReport",
@@ -58,4 +65,5 @@ __all__ = [
     "plan_corpus_sync",
     "scan_supported_files",
     "sync_corpus",
+    "validate_embedder_settings",
 ]

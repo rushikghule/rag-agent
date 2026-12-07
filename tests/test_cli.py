@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from rag_assistant.cli import main
+from rag_assistant.health import StartupHealthError
+from rag_assistant.ingest import SyncReport
 
 
 def test_cli_config_show_prints_valid_json(capsys: pytest.CaptureFixture[str]) -> None:
@@ -40,3 +42,35 @@ def test_cli_reindex_builds_collection_in_configured_path(
     assert payload["profile"] == "dev"
     assert payload["metadata"]["collection_name"] == "cli_kb"
     assert (qdrant_dir / "cli_kb.metadata.json").is_file()
+
+
+def test_cli_ingest_success_and_health_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`ingest` returns 0 on sync success and 1 on startup health failure."""
+    monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
+    monkeypatch.setenv("RAG_STORAGE__CORPUS_DIR", str(tmp_path / "corpus"))
+
+    def fail_health(_settings: object) -> object:
+        raise StartupHealthError("ollama down")
+
+    monkeypatch.setattr("rag_assistant.cli.ensure_healthy", fail_health)
+    assert main(["ingest", "--profile", "local"]) == 1
+    assert "ollama down" in capsys.readouterr().err
+
+    monkeypatch.setattr(
+        "rag_assistant.cli.sync_corpus",
+        lambda settings, embedder: SyncReport(
+            collection_name=settings.storage.collection_name,
+            ingested_files=["doc.md"],
+            chunks_upserted=2,
+            total_chunks_indexed=2,
+        ),
+    )
+    exit_code = main(["ingest", "--profile", "local", "--skip-health-check"])
+    assert exit_code == 0
+    out_payload = json.loads(capsys.readouterr().out)
+    assert out_payload["ingested_files"] == ["doc.md"]
+    assert out_payload["total_chunks_indexed"] == 2

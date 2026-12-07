@@ -9,12 +9,12 @@ from pydantic import BaseModel, Field
 
 from rag_assistant.config import (
     AppSettings,
-    IndexCompatibilityError,
     IndexMetadata,
     IndexMetadataStore,
     assert_index_compatible,
 )
 from rag_assistant.ingest.chunker import chunk_document
+from rag_assistant.ingest.embedder import validate_embedder_settings
 from rag_assistant.ingest.manifest import (
     ManifestEntry,
     ManifestStore,
@@ -60,20 +60,6 @@ class SyncReport(BaseModel):
     total_chunks_indexed: int = 0
 
 
-def _validate_embedder(embedder: DenseEmbedder, settings: AppSettings) -> None:
-    """Prevent using an embedder whose model name or dimension mismatches settings."""
-    if embedder.model_name != settings.ollama.embedding_model:
-        raise IndexCompatibilityError(
-            f"Embedder model '{embedder.model_name}' does not match configured "
-            f"'{settings.ollama.embedding_model}'."
-        )
-    if embedder.dimension != settings.ollama.embedding_dimension:
-        raise IndexCompatibilityError(
-            f"Embedder dimension {embedder.dimension} does not match configured "
-            f"{settings.ollama.embedding_dimension}."
-        )
-
-
 def _ensure_compatible_index(settings: AppSettings, index: VectorIndex) -> None:
     """Validate persisted index metadata or initialize metadata for a new index."""
     meta_store = IndexMetadataStore(
@@ -98,7 +84,11 @@ def sync_corpus(
     vector_index: VectorIndex | None = None,
 ) -> SyncReport:
     """Synchronize corpus_dir with Qdrant and IngestionManifest incrementally."""
-    _validate_embedder(embedder, settings)
+    validate_embedder_settings(
+        model_name=embedder.model_name,
+        dimension=embedder.dimension,
+        settings=settings,
+    )
 
     index: VectorIndex = vector_index or QdrantVectorIndex(
         qdrant_path=settings.storage.qdrant_path,

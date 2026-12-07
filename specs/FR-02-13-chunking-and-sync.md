@@ -61,3 +61,4 @@
    - Modifying a file deletes its old chunk IDs from Qdrant and upserts the updated chunks.
    - Deleting a file removes all its vectors from Qdrant and removes its entry from the manifest.
    - Changing `embedding_model`, `embedding_dimension`, or `chunk_size` in settings raises `IndexCompatibilityError` without corrupting the index.
+
