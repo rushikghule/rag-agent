@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from pydantic import ValidationError
 
 from rag_assistant.agent.guardrails import format_untrusted_context
@@ -12,7 +14,7 @@ from rag_assistant.agent.schemas import (
     validate_citations,
 )
 from rag_assistant.config import AppSettings
-from rag_assistant.retrieve.models import MetadataFilter
+from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
 from rag_assistant.retrieve.retriever import QueryRetriever
 
 _SYSTEM_PROMPT = (
@@ -37,23 +39,12 @@ def _refusal(answer: str, reason: str) -> RagResponse:
     )
 
 
-def answer_question(
+def generate_grounded_response(
     question: str,
-    settings: AppSettings,
-    *,
-    retriever: QueryRetriever,
+    chunks: Sequence[RetrievedChunk],
     chat_client: ChatClient,
-    filters: MetadataFilter | None = None,
 ) -> RagResponse:
-    """Retrieve chunks, generate a structured answer, and enforce citation validation."""
-    if not question.strip():
-        raise ValueError("Question must not be empty")
-
-    chunks = (
-        retriever.retrieve(question, filters=filters)
-        if filters is not None
-        else retriever.retrieve(question)
-    )
+    """Generate a structured RagResponse from retrieved chunks and enforce citations."""
     if not chunks:
         return _refusal(
             "I cannot answer this question because no relevant supporting documents were found.",
@@ -100,3 +91,23 @@ def answer_question(
         "I cannot answer this question reliably because generated citations could not be verified.",
         f"citation_validation_failed: {last_error}",
     )
+
+
+def answer_question(
+    question: str,
+    settings: AppSettings,
+    *,
+    retriever: QueryRetriever,
+    chat_client: ChatClient,
+    filters: MetadataFilter | None = None,
+) -> RagResponse:
+    """Retrieve chunks, generate a structured answer, and enforce citation validation."""
+    if not question.strip():
+        raise ValueError("Question must not be empty")
+
+    chunks = (
+        retriever.retrieve(question, filters=filters)
+        if filters is not None
+        else retriever.retrieve(question)
+    )
+    return generate_grounded_response(question, chunks, chat_client)

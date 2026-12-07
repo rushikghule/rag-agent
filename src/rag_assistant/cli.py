@@ -9,7 +9,12 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from rag_assistant.agent import ChatGenerationError, OllamaChatClient, answer_question
+from rag_assistant.agent import (
+    ChatGenerationError,
+    OllamaChatClient,
+    answer_question,
+    run_agent,
+)
 from rag_assistant.config import (
     VALID_PROFILES,
     DocType,
@@ -103,6 +108,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Filter documents dated on or before YYYY-MM-DD",
     )
+    ask_parser.add_argument(
+        "--trace",
+        action="store_true",
+        help="Include LangGraph step-by-step observability trace in JSON output",
+    )
+    ask_parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="Use single-shot baseline RAG instead of the LangGraph agent",
+    )
 
     return parser
 
@@ -182,7 +197,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tags=args.tags,
             )
             answer_kwargs = {"filters": metadata_filter} if not metadata_filter.is_empty() else {}
-            response = answer_question(
+            if args.baseline:
+                response = answer_question(
+                    args.question,
+                    settings,
+                    retriever=retriever,
+                    chat_client=chat_client,
+                    **answer_kwargs,
+                )
+                print(response.model_dump_json(indent=2))
+                return 0
+
+            result = run_agent(
                 args.question,
                 settings,
                 retriever=retriever,
@@ -198,7 +224,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ) as exc:
             print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
             return 1
-        print(response.model_dump_json(indent=2))
+        if args.trace:
+            print(result.model_dump_json(indent=2))
+        else:
+            print(result.response.model_dump_json(indent=2))
         return 0
 
     parser.error(f"Unsupported command: {args.command}")

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from rag_assistant.agent import Citation, RagResponse
+from rag_assistant.agent import AgentRunResult, AgentTraceStep, Citation, RagResponse
 from rag_assistant.cli import main
 from rag_assistant.health import StartupHealthError
 from rag_assistant.ingest import SyncReport
@@ -117,6 +117,7 @@ def test_cli_ask_prints_rag_response_json(
             "--profile",
             "local",
             "--skip-health-check",
+            "--baseline",
             "--source",
             "doc.md",
             "--doc-type",
@@ -140,3 +141,34 @@ def test_cli_ask_prints_rag_response_json(
         date_from=date(2026, 1, 1),
         date_to=date(2026, 12, 31),
     )
+
+
+def test_cli_ask_agent_with_trace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`ask --trace` runs the LangGraph agent and prints full response + trace JSON."""
+    monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
+    monkeypatch.setattr(
+        "rag_assistant.cli.run_agent",
+        lambda question, settings, retriever, chat_client, **kwargs: AgentRunResult(
+            response=RagResponse(answer="Hello!", citations=[], declined=False),
+            route="direct_answer",
+            trace=[
+                AgentTraceStep(
+                    step_index=0,
+                    node="contextualize",
+                    inputs_summary=question,
+                    decision="single_turn_passthrough",
+                )
+            ],
+        ),
+    )
+
+    exit_code = main(["ask", "Hi", "--profile", "local", "--skip-health-check", "--trace"])
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["route"] == "direct_answer"
+    assert payload["response"]["answer"] == "Hello!"
+    assert payload["trace"][0]["node"] == "contextualize"

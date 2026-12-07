@@ -18,6 +18,7 @@ from rag_assistant.config.index_metadata import (
 )
 from rag_assistant.config.settings import (
     VALID_PROFILES,
+    AgentSettings,
     AppSettings,
     ChunkingSettings,
     LoggingSettings,
@@ -37,6 +38,7 @@ __all__ = [
     "INDEX_SCHEMA_VERSION",
     "SPARSE_VECTOR_NAME",
     "VALID_PROFILES",
+    "AgentSettings",
     "AppSettings",
     "ChunkingSettings",
     "DocType",

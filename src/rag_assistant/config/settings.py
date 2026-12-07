@@ -82,6 +82,17 @@ class LoggingSettings(BaseModel):
     level: LogLevel = "INFO"
 
 
+class AgentSettings(BaseModel):
+    """Per-query execution budgets and evidence thresholds for LangGraph orchestration."""
+
+    max_steps: int = Field(default=12, ge=3)
+    max_retries: int = Field(default=2, ge=0)
+    timeout_seconds: float = Field(default=30.0, gt=0.0)
+    token_budget: int = Field(default=8192, ge=128)
+    evidence_score_threshold: float = Field(default=0.0, ge=0.0)
+    min_relevant_chunks: int = Field(default=1, ge=1)
+
+
 class _TomlDictSource(PydanticBaseSettingsSource):
     """Settings source backed by an already-parsed TOML dictionary."""
 
@@ -113,6 +124,7 @@ class AppSettings(BaseSettings):
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
 
     @model_validator(mode="after")
     def _validate_privacy_boundary(self) -> AppSettings:
