@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-DocType = Literal["pdf", "md", "txt"]
+from rag_assistant.config.index_metadata import DocType
+
 ParserKind = Literal["docling", "fallback"]
-
-
-def chunk_point_id(chunk_id: str) -> str:
-    """Derive a deterministic UUID string for Qdrant from a chunk_id."""
-    return str(uuid.uuid5(uuid.NAMESPACE_DNS, chunk_id))
 
 
 class DocumentParseError(RuntimeError):

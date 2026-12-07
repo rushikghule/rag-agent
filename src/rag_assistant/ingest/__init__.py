@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
+from rag_assistant.config import chunk_point_id, validate_embedder_settings
 from rag_assistant.ingest.chunker import chunk_document
-from rag_assistant.ingest.embedder import (
-    EmbeddingError,
-    OllamaEmbedder,
-    validate_embedder_settings,
-)
+from rag_assistant.ingest.embedder import EmbeddingError, OllamaEmbedder
 from rag_assistant.ingest.manifest import (
     MANIFEST_SCHEMA_VERSION,
     CorpusPlan,
@@ -24,7 +21,6 @@ from rag_assistant.ingest.models import (
     DocumentSection,
     ParsedDocument,
     ParserKind,
-    chunk_point_id,
 )
 from rag_assistant.ingest.parsers import (
     CompositeDocumentParser,

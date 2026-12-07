@@ -46,3 +46,4 @@
 5. HTTP error / malformed payload / count mismatch raises `EmbeddingError`.
 6. `sync_corpus` with `OllamaEmbedder` (`MockTransport`) ingests files into embedded Qdrant and deduplicates on rerun.
 7. CLI `rag-assistant ingest` exits `0` on success and `1` on `StartupHealthError` / `IndexCompatibilityError`.
+

@@ -3,17 +3,44 @@
 from __future__ import annotations
 
 import os
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from qdrant_client import QdrantClient, models
 
 from rag_assistant.config.settings import AppSettings
 
+DocType = Literal["pdf", "md", "txt"]
 DENSE_VECTOR_NAME = "dense"
 SPARSE_VECTOR_NAME = "sparse"
 INDEX_SCHEMA_VERSION = 1
+
+
+def chunk_point_id(chunk_id: str) -> str:
+    """Derive a deterministic UUID string for Qdrant from a chunk_id."""
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, chunk_id))
+
+
+def validate_embedder_settings(
+    *,
+    model_name: str,
+    dimension: int,
+    settings: AppSettings,
+) -> None:
+    """Refuse an embedder whose model name or dimension conflicts with active settings."""
+    if model_name != settings.ollama.embedding_model:
+        raise IndexCompatibilityError(
+            f"Embedder model '{model_name}' does not match configured "
+            f"'{settings.ollama.embedding_model}'."
+        )
+    if dimension != settings.ollama.embedding_dimension:
+        raise IndexCompatibilityError(
+            f"Embedder dimension {dimension} does not match configured "
+            f"{settings.ollama.embedding_dimension}."
+        )
 
 
 class IndexCompatibilityError(ValueError):

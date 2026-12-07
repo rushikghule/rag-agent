@@ -6,11 +6,14 @@ from rag_assistant.config.index_metadata import (
     DENSE_VECTOR_NAME,
     INDEX_SCHEMA_VERSION,
     SPARSE_VECTOR_NAME,
+    DocType,
     IndexCompatibilityError,
     IndexMetadata,
     IndexMetadataStore,
     assert_index_compatible,
+    chunk_point_id,
     reindex_collection,
+    validate_embedder_settings,
 )
 from rag_assistant.config.settings import (
     VALID_PROFILES,
@@ -34,6 +37,7 @@ __all__ = [
     "VALID_PROFILES",
     "AppSettings",
     "ChunkingSettings",
+    "DocType",
     "IndexCompatibilityError",
     "IndexMetadata",
     "IndexMetadataStore",
@@ -45,7 +49,9 @@ __all__ = [
     "RetrievalSettings",
     "StorageSettings",
     "assert_index_compatible",
+    "chunk_point_id",
     "default_config_dir",
     "load_settings",
     "reindex_collection",
+    "validate_embedder_settings",
 ]

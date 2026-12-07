@@ -8,6 +8,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from rag_assistant.agent import ChatGenerationError, OllamaChatClient, answer_question
 from rag_assistant.config import (
     VALID_PROFILES,
     IndexCompatibilityError,
@@ -17,6 +18,7 @@ from rag_assistant.config import (
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
+from rag_assistant.retrieve import DenseRetriever
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -52,6 +54,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "--skip-health-check",
         action="store_true",
         help="Skip Ollama/Qdrant startup health check before ingesting",
+    )
+
+    ask_parser = subparsers.add_parser(
+        "ask",
+        help="Ask a question using baseline dense RAG with verified citations",
+    )
+    ask_parser.add_argument("question", help="Question to answer from the indexed corpus")
+    _add_profile_args(ask_parser)
+    ask_parser.add_argument(
+        "--skip-health-check",
+        action="store_true",
+        help="Skip Ollama/Qdrant startup health check before querying",
     )
 
     return parser
@@ -113,6 +127,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
             return 1
         print(report.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "ask":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        try:
+            if not args.skip_health_check:
+                ensure_healthy(settings)
+            embedder = OllamaEmbedder(settings)
+            retriever = DenseRetriever(settings, embedder=embedder)
+            chat_client = OllamaChatClient(settings)
+            response = answer_question(
+                args.question,
+                settings,
+                retriever=retriever,
+                chat_client=chat_client,
+            )
+        except (
+            StartupHealthError,
+            IndexCompatibilityError,
+            EmbeddingError,
+            ChatGenerationError,
+            ValueError,
+        ) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
+        print(response.model_dump_json(indent=2))
         return 0
 
     parser.error(f"Unsupported command: {args.command}")

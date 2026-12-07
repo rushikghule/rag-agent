@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from rag_assistant.agent import Citation, RagResponse
 from rag_assistant.cli import main
 from rag_assistant.health import StartupHealthError
 from rag_assistant.ingest import SyncReport
@@ -74,3 +75,31 @@ def test_cli_ingest_success_and_health_failure(
     out_payload = json.loads(capsys.readouterr().out)
     assert out_payload["ingested_files"] == ["doc.md"]
     assert out_payload["total_chunks_indexed"] == 2
+
+
+def test_cli_ask_prints_rag_response_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`ask` outputs validated RagResponse JSON and exits 0."""
+    monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
+    monkeypatch.setattr(
+        "rag_assistant.cli.answer_question",
+        lambda question, settings, retriever, chat_client: RagResponse(
+            answer=f"Grounded answer to: {question}",
+            citations=[
+                Citation(
+                    document="doc.md",
+                    chunk_id="doc.md#c0000",
+                    supporting_excerpt="Grounded excerpt.",
+                )
+            ],
+        ),
+    )
+
+    exit_code = main(["ask", "What is local RAG?", "--profile", "local", "--skip-health-check"])
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["declined"] is False
+    assert payload["citations"][0]["chunk_id"] == "doc.md#c0000"

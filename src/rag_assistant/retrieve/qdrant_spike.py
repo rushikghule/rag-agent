@@ -8,8 +8,11 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
-from rag_assistant.config.index_metadata import DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
-from rag_assistant.ingest.models import chunk_point_id
+from rag_assistant.config.index_metadata import (
+    DENSE_VECTOR_NAME,
+    SPARSE_VECTOR_NAME,
+    chunk_point_id,
+)
 
 DEFAULT_COLLECTION = "rrf_spike"
 

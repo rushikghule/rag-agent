@@ -12,9 +12,9 @@ from rag_assistant.config import (
     IndexMetadata,
     IndexMetadataStore,
     assert_index_compatible,
+    validate_embedder_settings,
 )
 from rag_assistant.ingest.chunker import chunk_document
-from rag_assistant.ingest.embedder import validate_embedder_settings
 from rag_assistant.ingest.manifest import (
     ManifestEntry,
     ManifestStore,

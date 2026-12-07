@@ -1,0 +1,102 @@
+"""Local Ollama chat generation client (FR-4 / NFR-1)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any, Literal, Protocol
+
+import httpx
+from pydantic import BaseModel
+
+from rag_assistant.config import AppSettings
+
+
+class ChatGenerationError(RuntimeError):
+    """Raised when Ollama chat generation fails or returns an unexpected payload."""
+
+
+class ChatMessage(BaseModel):
+    """Single message in an Ollama chat prompt."""
+
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class ChatClient(Protocol):
+    """Abstract chat completion interface for local generation and testing."""
+
+    def chat(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        json_schema: dict[str, Any] | None = None,
+    ) -> str:
+        """Generate assistant text (or structured JSON string) for ``messages``."""
+        ...
+
+
+class OllamaChatClient:
+    """Deterministic HTTP client calling Ollama's `/api/chat` endpoint."""
+
+    def __init__(
+        self,
+        settings: AppSettings,
+        *,
+        http_client: httpx.Client | None = None,
+        timeout: float = 60.0,
+    ) -> None:
+        if timeout <= 0:
+            raise ValueError("timeout must be > 0")
+        self._base_url = settings.ollama.base_url.rstrip("/")
+        self._model = settings.ollama.generator_model
+        self._temperature = settings.ollama.temperature
+        self._seed = settings.ollama.seed
+        self._http_client = http_client
+        self._timeout = timeout
+
+    def _post_chat(
+        self,
+        client: httpx.Client,
+        messages: Sequence[ChatMessage],
+        json_schema: dict[str, Any] | None,
+    ) -> str:
+        url = f"{self._base_url}/api/chat"
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": [msg.model_dump() for msg in messages],
+            "stream": False,
+            "options": {
+                "temperature": self._temperature,
+                "seed": self._seed,
+            },
+        }
+        if json_schema is not None:
+            body["format"] = json_schema
+
+        try:
+            response = client.post(url, json=body, timeout=self._timeout)
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ChatGenerationError(
+                f"Ollama chat request failed for model '{self._model}': {exc}"
+            ) from exc
+
+        message = payload.get("message") if isinstance(payload, dict) else None
+        if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+            raise ChatGenerationError("Ollama /api/chat response missing 'message.content' string")
+        return str(message["content"])
+
+    def chat(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        json_schema: dict[str, Any] | None = None,
+    ) -> str:
+        """Send chat messages to local Ollama and return the assistant's text content."""
+        if not messages:
+            raise ValueError("messages must not be empty")
+        if self._http_client is not None:
+            return self._post_chat(self._http_client, messages, json_schema)
+        with httpx.Client(timeout=self._timeout) as client:
+            return self._post_chat(client, messages, json_schema)

@@ -13,25 +13,6 @@ class EmbeddingError(RuntimeError):
     """Raised when the local embedding runtime fails or returns malformed output."""
 
 
-def validate_embedder_settings(
-    *,
-    model_name: str,
-    dimension: int,
-    settings: AppSettings,
-) -> None:
-    """Refuse an embedder whose model name or dimension conflicts with active settings."""
-    if model_name != settings.ollama.embedding_model:
-        raise IndexCompatibilityError(
-            f"Embedder model '{model_name}' does not match configured "
-            f"'{settings.ollama.embedding_model}'."
-        )
-    if dimension != settings.ollama.embedding_dimension:
-        raise IndexCompatibilityError(
-            f"Embedder dimension {dimension} does not match configured "
-            f"{settings.ollama.embedding_dimension}."
-        )
-
-
 class OllamaEmbedder:
     """Batch embedding client calling local Ollama's `/api/embed` endpoint."""
 

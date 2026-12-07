@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from qdrant_client import QdrantClient, models
 
-from rag_assistant.config.index_metadata import DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
-from rag_assistant.ingest.models import DocumentChunk, chunk_point_id
+from rag_assistant.config.index_metadata import (
+    DENSE_VECTOR_NAME,
+    SPARSE_VECTOR_NAME,
+    chunk_point_id,
+)
+from rag_assistant.retrieve.models import RetrievedChunk
+
+if TYPE_CHECKING:
+    from rag_assistant.ingest.models import DocumentChunk
 
 
 class VectorIndex(Protocol):
@@ -30,6 +37,16 @@ class VectorIndex(Protocol):
 
     def delete_chunks(self, chunk_ids: Sequence[str]) -> None:
         """Delete vectors associated with the given ``chunk_ids``."""
+        ...
+
+    def search_dense(
+        self,
+        query_vector: Sequence[float],
+        *,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Search indexed chunks by dense vector similarity."""
         ...
 
     def count(self) -> int:
@@ -139,6 +156,41 @@ class QdrantVectorIndex:
             if not client.collection_exists(collection_name=self._collection_name):
                 return 0
             return int(client.count(collection_name=self._collection_name).count)
+        finally:
+            client.close()
+
+    def search_dense(
+        self,
+        query_vector: Sequence[float],
+        *,
+        top_k: int,
+        score_threshold: float = 0.0,
+    ) -> list[RetrievedChunk]:
+        """Return top-k chunks ordered by descending dense cosine similarity."""
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
+        if len(query_vector) != self._embedding_dimension:
+            raise ValueError(
+                f"Query vector dimension {len(query_vector)} != "
+                f"expected {self._embedding_dimension}"
+            )
+
+        client = self._open_client()
+        try:
+            if not client.collection_exists(collection_name=self._collection_name):
+                return []
+            response = client.query_points(
+                collection_name=self._collection_name,
+                query=list(query_vector),
+                using=DENSE_VECTOR_NAME,
+                limit=top_k,
+                score_threshold=score_threshold if score_threshold > 0.0 else None,
+                with_payload=True,
+            )
+            return [
+                RetrievedChunk.from_payload(point.payload or {}, point.score)
+                for point in response.points
+            ]
         finally:
             client.close()
 
