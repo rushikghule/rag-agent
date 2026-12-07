@@ -13,6 +13,7 @@ from rag_assistant.config import (
     load_settings,
     reindex_collection,
 )
+from rag_assistant.health import run_health_check
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -32,6 +33,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Rebuild the vector collection and index metadata for the active profile",
     )
     _add_profile_args(reindex_parser)
+
+    health_parser = subparsers.add_parser(
+        "health",
+        help="Verify Ollama, required model tags, and embedded Qdrant readiness",
+    )
+    _add_profile_args(health_parser)
 
     return parser
 
@@ -74,6 +81,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         print(json.dumps(payload, indent=2))
         return 0
+
+    if args.command == "health":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        report = run_health_check(settings)
+        print(report.model_dump_json(indent=2))
+        return 0 if report.status == "healthy" else 1
 
     parser.error(f"Unsupported command: {args.command}")
     return 2
