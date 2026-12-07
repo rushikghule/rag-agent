@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from pydantic import ValidationError
 
+from rag_assistant.agent.guardrails import format_untrusted_context
 from rag_assistant.agent.ollama_chat import ChatClient, ChatMessage
 from rag_assistant.agent.schemas import (
     CitationValidationError,
@@ -13,7 +12,7 @@ from rag_assistant.agent.schemas import (
     validate_citations,
 )
 from rag_assistant.config import AppSettings
-from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
+from rag_assistant.retrieve.models import MetadataFilter
 from rag_assistant.retrieve.retriever import QueryRetriever
 
 _SYSTEM_PROMPT = (
@@ -26,21 +25,6 @@ _SYSTEM_PROMPT = (
     "If the context lacks sufficient evidence, set declined=true, citations=[], "
     "and provide a clear refusal_reason."
 )
-
-
-def format_untrusted_context(chunks: Sequence[RetrievedChunk]) -> str:
-    """Wrap retrieved chunks in explicit untrusted-data delimiters."""
-    blocks: list[str] = []
-    for chunk in chunks:
-        page_attr = str(chunk.page) if chunk.page is not None else "none"
-        section_attr = chunk.section or "none"
-        blocks.append(
-            f'<untrusted_context chunk_id="{chunk.chunk_id}" document="{chunk.source}" '
-            f'page="{page_attr}" section="{section_attr}">\n'
-            f"{chunk.text}\n"
-            "</untrusted_context>"
-        )
-    return "\n\n".join(blocks)
 
 
 def _refusal(answer: str, reason: str) -> RagResponse:

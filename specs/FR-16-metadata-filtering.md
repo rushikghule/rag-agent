@@ -43,3 +43,4 @@
 3. `QdrantRetriever` filters accurately by `sources`, `doc_types`, `tags`, `date_from`/`date_to`, and combined multi-field filters across `dense`, `keyword`, and `hybrid` modes.
 4. `hybrid` mode with `candidate_k=1` and a filter still returns matching filtered chunks (proving filter is applied inside `Prefetch` before `candidate_k` truncation).
 5. CLI `rag-assistant ask` parses filter flags cleanly and passes `MetadataFilter` into `answer_question`.
+

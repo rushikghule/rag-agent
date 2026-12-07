@@ -5,6 +5,7 @@ description = "Local-first Agentic RAG Knowledge Assistant with hybrid retrieval
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28,<1.0",
+    "langgraph>=1.0,<2.0",
     "pydantic>=2.10,<3.0",
     "pydantic-settings>=2.7,<3.0",
     "pypdf>=5.1,<7.0",
