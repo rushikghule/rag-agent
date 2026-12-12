@@ -392,3 +392,44 @@ class QdrantVectorIndex:
             return sorted(chunk_ids)
         finally:
             client.close()
+
+    def get_chunks(
+        self,
+        *,
+        source: str | None = None,
+        chunk_id: str | None = None,
+        limit: int = 20,
+    ) -> list[RetrievedChunk]:
+        """Fetch stored chunks filtered by optional ``source`` and/or ``chunk_id``."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        conditions: list[models.Condition] = []
+        if source is not None:
+            conditions.append(
+                models.FieldCondition(key="source", match=models.MatchValue(value=source))
+            )
+        if chunk_id is not None:
+            conditions.append(
+                models.FieldCondition(key="chunk_id", match=models.MatchValue(value=chunk_id))
+            )
+        scroll_filter = models.Filter(must=conditions) if conditions else None
+
+        client = self._open_client()
+        try:
+            if not client.collection_exists(collection_name=self._collection_name):
+                return []
+            records, _ = client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=scroll_filter,
+                limit=limit,
+                with_payload=True,
+                with_vectors=False,
+            )
+            chunks = [
+                RetrievedChunk.from_payload(record.payload or {}, 1.0)
+                for record in records
+                if record.payload
+            ]
+            return sorted(chunks, key=lambda c: (c.source, c.chunk_id))
+        finally:
+            client.close()

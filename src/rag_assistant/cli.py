@@ -32,6 +32,7 @@ from rag_assistant.config import (
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
+from rag_assistant.mcp_server import create_mcp_server
 from rag_assistant.retrieve import MetadataFilter, QdrantRetriever
 
 
@@ -147,6 +148,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional conversation thread ID to persist and resume multi-turn state",
     )
+
+    mcp_parser = subparsers.add_parser(
+        "mcp",
+        help="Run the least-privilege MCP server over stdio transport",
+    )
+    _add_profile_args(mcp_parser)
 
     return parser
 
@@ -343,6 +350,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(result.model_dump_json(indent=2))
         else:
             print(result.response.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "mcp":
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        server = create_mcp_server(settings)
+        server.run(transport="stdio")
         return 0
 
     parser.error(f"Unsupported command: {args.command}")

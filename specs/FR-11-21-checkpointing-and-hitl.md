@@ -47,3 +47,4 @@
 4. `resume_sensitive_action(..., approved=True)` executes `delete_document` (deleting file, Qdrant vectors, manifest entry) and `reindex_corpus` (`status == "executed"`).
 5. `screen_tool_call` blocks prompt-injected arguments/chunks before pausing/executing (`PromptInjectionError`).
 6. CLI `ask --thread-id`, `reindex --yes`, and `delete-doc --yes` (and unapproved rejection) work deterministically.
+
