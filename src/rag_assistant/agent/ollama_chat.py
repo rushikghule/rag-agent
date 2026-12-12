@@ -72,6 +72,7 @@ class OllamaChatClient:
             "messages": [msg.model_dump() for msg in messages],
             "stream": False,
             "think": self._think,
+            "keep_alive": "10m",
             "options": {
                 "temperature": self._temperature,
                 "seed": self._seed,

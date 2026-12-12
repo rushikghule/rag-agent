@@ -56,7 +56,12 @@ class OllamaEmbedder:
         try:
             response = client.post(
                 url,
-                json={"model": self._model_name, "input": list(batch), "truncate": True},
+                json={
+                    "model": self._model_name,
+                    "input": list(batch),
+                    "truncate": True,
+                    "keep_alive": "10m",
+                },
                 timeout=self._timeout,
             )
             response.raise_for_status()
