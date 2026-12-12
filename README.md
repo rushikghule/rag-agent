@@ -92,6 +92,31 @@ uv run rag-assistant delete-doc old_notes.md --profile local --yes
 
 ---
 
+## Performance Tuning (Latency)
+
+The `local` profile ships in **fast mode** (`[agent] mode = "fast"`): one LLM call per query
+instead of five.
+
+| Step | `thorough` mode (dev/eval default) | `fast` mode (local profile) |
+|---|---|---|
+| contextualize | LLM rewrite when history exists | LLM rewrite only for pronoun/short follow-ups |
+| route | LLM classifier | Rules: greeting -> direct answer, else single retrieval |
+| grade | LLM relevance grader | Retrieval-score selection (`fast_max_chunks`, `fast_relative_score`) |
+| generate | JSON with verbatim excerpts | Compact text with `[n]` markers; citations built in code |
+| verify | LLM claim verifier | Lexical check: numbers must appear in cited chunks, word overlap >= `fast_min_overlap` |
+
+Other latency settings in `configs/local.toml`: `num_predict` (caps answer length), `num_ctx`
+(context window), `warm_on_startup` (loads both models when `serve` starts), `max_retries = 0`
+and `timeout_seconds = 60`.
+
+Decoding speed is the main bottleneck. Run `ollama ps` and confirm the PROCESSOR column shows
+`100% GPU`. If decoding stays below roughly 10 tokens/s, even one LLM call will exceed 20 s;
+use a smaller model tag or faster hardware.
+
+Trade-offs: fast mode cannot detect retrieved-but-irrelevant text, and lexical verification is
+weaker than an LLM claim check. Calibrate `evidence_score_threshold` and `fast_min_overlap` on
+your golden set, and run evaluation with `mode = "thorough"` (the `eval` profile default).
+
 ## Development & Testing
 
 ```bash

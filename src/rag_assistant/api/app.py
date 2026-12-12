@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -20,6 +22,7 @@ from pydantic import BaseModel, Field
 from rag_assistant.agent import (
     AgentTraceStep,
     ChatClient,
+    ChatMessage,
     OllamaChatClient,
     PromptInjectionError,
     RagResponse,
@@ -55,6 +58,8 @@ from rag_assistant.retrieve import (
     QueryRetriever,
     RetrievedChunk,
 )
+
+logger = logging.getLogger(__name__)
 
 _STATIC_HTML_PATH = Path(__file__).resolve().parent / "static" / "index.html"
 
@@ -157,9 +162,26 @@ def create_app(
 ) -> FastAPI:
     """Create the FastAPI application wired to local RAG components."""
     configure_logging(settings.logging.level)
+
+    def _warm_models() -> None:
+        """Best-effort: load generator and embedding models so the first query is fast."""
+        try:
+            _get_embedder().embed_query("warm-up")
+            _get_chat_client().chat([ChatMessage(role="user", content="ok")])
+            logger.info("warm_up complete")
+        except Exception as exc:
+            logger.warning("warm_up skipped: %s", exc)
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if settings.ollama.warm_on_startup and chat_client is None and embedder is None:
+            threading.Thread(target=_warm_models, name="model-warmup", daemon=True).start()
+        yield
+
     app = FastAPI(
         title="Local Agentic RAG Knowledge Assistant",
         version="0.1.0",
+        lifespan=_lifespan,
     )
 
     def _get_embedder() -> DenseEmbedder:

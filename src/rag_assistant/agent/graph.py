@@ -11,6 +11,13 @@ from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field, ValidationError
 
 from rag_assistant.agent.baseline import generate_grounded_response
+from rag_assistant.agent.fast_path import (
+    fast_grade,
+    fast_route,
+    generate_compact_response,
+    lexical_support,
+    needs_followup_rewrite,
+)
 from rag_assistant.agent.guardrails import (
     format_untrusted_context,
     screen_retrieved_chunks,
@@ -164,21 +171,18 @@ _DIRECT_SYSTEM_PROMPT = (
 )
 
 _GRADE_SYSTEM_PROMPT = (
-    "You are a strict retrieval relevance grader. Given a query and <untrusted_context> chunks, "
-    "return JSON matching GradeResult indicating whether the chunks contain evidence to answer "
-    "the query and listing the relevant_chunk_ids."
+    "Grade whether any <untrusted_context> chunk helps answer the query. "
+    "Return GradeResult JSON (relevant, relevant_chunk_ids, reason). Keep reason <= 5 words."
 )
 
 _REWRITE_QUERY_PROMPT = (
-    "Retrieval returned weak or insufficient evidence. Rewrite the search query to improve recall "
-    "with alternative keywords or clearer phrasing without inventing facts. Return JSON matching "
-    "RewriteQueryResult."
+    "Rewrite the weak query for better search recall. "
+    "Return RewriteQueryResult JSON. Keep reason <= 5 words."
 )
 
 _VERIFY_SYSTEM_PROMPT = (
-    "You are a strict factual claim verifier. Given a draft answer and <untrusted_context> "
-    "chunks, verify that EVERY factual claim in the answer is directly supported by the chunks. "
-    "Return JSON matching VerificationResult."
+    "Verify EVERY factual claim in Draft Answer is supported by the Cited Excerpts. "
+    "Return VerificationResult JSON. Keep reason <= 5 words; leave unsupported_claims=[] if ok."
 )
 
 
@@ -309,8 +313,15 @@ def build_rag_graph(
         budget_chat = _make_budget_client(state)
         question = state["question"]
         history = state.get("history") or []
+        skip_rewrite = (
+            settings.agent.mode == "fast" and bool(history) and not needs_followup_rewrite(question)
+        )
         try:
-            standalone = rewrite_followup_query(question, history, budget_chat)
+            standalone = (
+                question.strip()
+                if skip_rewrite
+                else rewrite_followup_query(question, history, budget_chat)
+            )
         except _BudgetExceededError as exc:
             return _budget_refusal_updates(
                 state,
@@ -320,7 +331,10 @@ def build_rag_graph(
                 node_started_at=t0,
             )
 
-        decision = "rewritten" if history else "single_turn_passthrough"
+        if skip_rewrite:
+            decision = "followup_passthrough"
+        else:
+            decision = "rewritten" if history else "single_turn_passthrough"
         trace, steps = _append_trace(
             state,
             node="contextualize",
@@ -350,7 +364,11 @@ def build_rag_graph(
         budget_chat = _make_budget_client(state)
         standalone = state.get("standalone_query") or state["question"]
         try:
-            decision = classify_query(standalone, budget_chat)
+            decision = (
+                fast_route(standalone)
+                if settings.agent.mode == "fast"
+                else classify_query(standalone, budget_chat)
+            )
         except _BudgetExceededError as exc:
             return _budget_refusal_updates(
                 state,
@@ -530,6 +548,25 @@ def build_rag_graph(
                 )
             return updates
 
+        if settings.agent.mode == "fast":
+            fast_query = state.get("standalone_query") or state["question"]
+            selected_fast = fast_grade(
+                above_threshold,
+                threshold,
+                max_chunks=settings.agent.fast_max_chunks,
+                relative_score=settings.agent.fast_relative_score,
+            )
+            trace, steps = _append_trace(
+                state,
+                node="grade",
+                inputs_summary=fast_query,
+                decision=f"fast_grade ({len(selected_fast)} chunks)",
+                tokens_used=state.get("tokens_used", 0),
+                node_started_at=t0,
+                chunks=selected_fast,
+            )
+            return {"graded_chunks": selected_fast, "steps_taken": steps, "trace": trace}
+
         budget_chat = _make_budget_client(state)
         query = state.get("standalone_query") or state["question"]
         context = format_untrusted_context(above_threshold)
@@ -680,7 +717,10 @@ def build_rag_graph(
         query = state.get("standalone_query") or state["question"]
         chunks = list(state.get("graded_chunks") or [])
         try:
-            draft = generate_grounded_response(query, chunks, budget_chat)
+            if settings.agent.mode == "fast":
+                draft = generate_compact_response(query, chunks, budget_chat)
+            else:
+                draft = generate_grounded_response(query, chunks, budget_chat)
         except _BudgetExceededError as exc:
             return _budget_refusal_updates(
                 state,
@@ -753,35 +793,47 @@ def build_rag_graph(
         budget_chat = _make_budget_client(state)
         cited_ids = {c.chunk_id for c in draft.citations}
         cited_chunks = [c for c in chunks if c.chunk_id in cited_ids]
-        context = format_untrusted_context(cited_chunks)
-        try:
-            raw = budget_chat.chat(
-                [
-                    ChatMessage(role="system", content=_VERIFY_SYSTEM_PROMPT),
-                    ChatMessage(
-                        role="user",
-                        content=f"Draft Answer:\n{draft.answer}\n\nCited Context:\n{context}",
-                    ),
-                ],
-                json_schema=VerificationResult.model_json_schema(),
+        if settings.agent.mode == "fast":
+            ok, why = lexical_support(
+                draft.answer,
+                cited_chunks,
+                min_overlap=settings.agent.fast_min_overlap,
             )
-        except _BudgetExceededError as exc:
-            return _budget_refusal_updates(
-                state,
-                node="verify",
-                reason=str(exc),
-                tokens_used=budget_chat.tokens_used,
-                node_started_at=t0,
-            )
-
-        try:
-            verification = VerificationResult.model_validate_json(raw)
-        except ValidationError as exc:
             verification = VerificationResult(
-                supported=False,
-                unsupported_claims=["verifier_output_invalid"],
-                reason=f"Malformed verifier output: {exc}",
+                supported=ok,
+                unsupported_claims=[] if ok else [why],
+                reason=why,
             )
+        else:
+            context = format_untrusted_context(cited_chunks)
+            try:
+                raw = budget_chat.chat(
+                    [
+                        ChatMessage(role="system", content=_VERIFY_SYSTEM_PROMPT),
+                        ChatMessage(
+                            role="user",
+                            content=f"Draft Answer:\n{draft.answer}\n\nCited Context:\n{context}",
+                        ),
+                    ],
+                    json_schema=VerificationResult.model_json_schema(),
+                )
+            except _BudgetExceededError as exc:
+                return _budget_refusal_updates(
+                    state,
+                    node="verify",
+                    reason=str(exc),
+                    tokens_used=budget_chat.tokens_used,
+                    node_started_at=t0,
+                )
+
+            try:
+                verification = VerificationResult.model_validate_json(raw)
+            except ValidationError as exc:
+                verification = VerificationResult(
+                    supported=False,
+                    unsupported_claims=["verifier_output_invalid"],
+                    reason=f"Malformed verifier output: {exc}",
+                )
 
         trace, steps = _append_trace(
             state,

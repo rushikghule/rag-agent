@@ -46,13 +46,12 @@ _REWRITE_SYSTEM_PROMPT = (
 )
 
 _ROUTER_SYSTEM_PROMPT = (
-    "Classify the user's standalone query into exactly one route:\n"
-    "- 'direct_answer': greeting, meta-conversation, or trivial non-corpus query.\n"
-    "- 'single_retrieval': factual question answerable by a single search pass.\n"
-    "- 'multi_hop_retrieval': complex comparison or multi-part question needing 2-3 sub_queries.\n"
-    "- 'out_of_scope': requests outside private document Q&A (live weather, stock prices, "
-    "or unsafe system commands).\n"
-    "Return JSON matching RouteDecision."
+    "Classify the query into one route:\n"
+    "- direct_answer: greeting or meta-chat\n"
+    "- single_retrieval: factual question answerable in one search\n"
+    "- multi_hop_retrieval: comparison or multi-part query (2-3 sub_queries)\n"
+    "- out_of_scope: live weather/stocks/unsafe commands\n"
+    "Return RouteDecision JSON. Keep reason <= 5 words; omit sub_queries unless multi_hop."
 )
 
 

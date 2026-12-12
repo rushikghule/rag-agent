@@ -83,7 +83,12 @@ def test_ollama_chat_client_sends_deterministic_options_and_handles_errors(
     assert output == '{"ok": true}'
     assert seen_bodies[0]["model"] == "qwen3.5:4b"
     assert seen_bodies[0]["think"] is False
-    assert seen_bodies[0]["options"] == {"temperature": 0.0, "seed": 42}
+    assert seen_bodies[0]["options"] == {
+        "temperature": 0.0,
+        "seed": 42,
+        "num_predict": 200,
+        "num_ctx": 3072,
+    }
     assert seen_bodies[0]["format"] == {"type": "object"}
 
     err_client = OllamaChatClient(

@@ -15,6 +15,7 @@ ProfileName = Literal["local", "dev", "eval"]
 RetrievalMode = Literal["dense", "keyword", "hybrid"]
 RerankerKind = Literal["none", "lexical"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+AgentMode = Literal["fast", "thorough"]
 
 VALID_PROFILES: tuple[ProfileName, ...] = ("local", "dev", "eval")
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -37,6 +38,11 @@ class OllamaSettings(BaseModel):
     seed: int = 42
     think: bool = False
     timeout_seconds: float = Field(default=120.0, gt=0.0)
+    # Optional generation limits: cap answer length and context window to cut latency.
+    num_predict: int | None = Field(default=None, ge=16)
+    num_ctx: int | None = Field(default=None, ge=512)
+    # Load generator and embedding models into memory when the API server starts.
+    warm_on_startup: bool = False
 
 
 class ChunkingSettings(BaseModel):
@@ -87,6 +93,10 @@ class LoggingSettings(BaseModel):
 class AgentSettings(BaseModel):
     """Per-query execution budgets and evidence thresholds for LangGraph orchestration."""
 
+    mode: AgentMode = "thorough"
+    fast_max_chunks: int = Field(default=3, ge=1)
+    fast_relative_score: float = Field(default=0.6, ge=0.0, le=1.0)
+    fast_min_overlap: float = Field(default=0.4, ge=0.0, le=1.0)
     max_steps: int = Field(default=12, ge=3)
     max_retries: int = Field(default=2, ge=0)
     timeout_seconds: float = Field(default=180.0, gt=0.0)

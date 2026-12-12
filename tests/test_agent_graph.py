@@ -26,7 +26,12 @@ from rag_assistant.retrieve import MetadataFilter, RetrievedChunk
 def _settings(tmp_path: Path, **agent_overrides: Any) -> AppSettings:
     return load_settings(
         profile="local",
-        agent=agent_overrides,
+        agent={
+            "mode": "thorough",
+            "max_retries": 2,
+            "timeout_seconds": 180.0,
+            **agent_overrides,
+        },
         storage={
             "qdrant_path": tmp_path / "qdrant",
             "corpus_dir": tmp_path / "corpus",

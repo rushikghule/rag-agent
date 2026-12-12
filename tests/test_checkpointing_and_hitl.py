@@ -33,6 +33,7 @@ def _settings(tmp_path: Path) -> AppSettings:
     return load_settings(
         profile="local",
         ollama={"embedding_dimension": 4},
+        agent={"mode": "thorough", "max_retries": 2, "timeout_seconds": 180.0},
         storage={
             "qdrant_path": tmp_path / "qdrant",
             "corpus_dir": tmp_path / "corpus",

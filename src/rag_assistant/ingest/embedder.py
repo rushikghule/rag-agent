@@ -60,7 +60,7 @@ class OllamaEmbedder:
                     "model": self._model_name,
                     "input": list(batch),
                     "truncate": True,
-                    "keep_alive": "10m",
+                    "keep_alive": "15m",
                 },
                 timeout=self._timeout,
             )

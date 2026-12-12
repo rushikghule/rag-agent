@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from rag_assistant.agent.baseline import answer_question, generate_grounded_response
 from rag_assistant.agent.checkpointing import checkpoint_db_path, open_sqlite_checkpointer
+from rag_assistant.agent.fast_path import (
+    fast_grade,
+    fast_route,
+    generate_compact_response,
+    lexical_support,
+)
 from rag_assistant.agent.graph import (
     AgentRunResult,
     AgentState,
@@ -86,8 +92,12 @@ __all__ = [
     "build_sensitive_action_graph",
     "checkpoint_db_path",
     "classify_query",
+    "fast_grade",
+    "fast_route",
     "format_untrusted_context",
+    "generate_compact_response",
     "generate_grounded_response",
+    "lexical_support",
     "open_sqlite_checkpointer",
     "request_sensitive_action",
     "resume_sensitive_action",

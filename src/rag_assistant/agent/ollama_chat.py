@@ -57,6 +57,8 @@ class OllamaChatClient:
         self._temperature = settings.ollama.temperature
         self._seed = settings.ollama.seed
         self._think = settings.ollama.think
+        self._num_predict = settings.ollama.num_predict
+        self._num_ctx = settings.ollama.num_ctx
         self._http_client = http_client
         self._timeout = resolved_timeout
 
@@ -72,12 +74,16 @@ class OllamaChatClient:
             "messages": [msg.model_dump() for msg in messages],
             "stream": False,
             "think": self._think,
-            "keep_alive": "10m",
+            "keep_alive": "15m",
             "options": {
                 "temperature": self._temperature,
                 "seed": self._seed,
             },
         }
+        if self._num_predict is not None:
+            body["options"]["num_predict"] = self._num_predict
+        if self._num_ctx is not None:
+            body["options"]["num_ctx"] = self._num_ctx
         if json_schema is not None:
             body["format"] = json_schema
 
