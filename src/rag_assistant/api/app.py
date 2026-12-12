@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rag_assistant.agent import (
@@ -184,6 +184,10 @@ def create_app(
     def ui_index() -> HTMLResponse:
         return HTMLResponse(_STATIC_HTML_PATH.read_text(encoding="utf-8"))
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Response:
+        return Response(status_code=204)
+
     @app.get("/health")
     def health() -> JSONResponse:
         report = run_health_check(settings, http_client=http_client)
@@ -227,7 +231,11 @@ def create_app(
         def event_stream() -> Iterator[str]:
             thread_id = (payload.thread_id or "").strip() or f"api-{uuid.uuid4().hex[:10]}"
             yield _sse_event("status", {"stage": "running_agent", "thread_id": thread_id})
-            api_resp = _execute_chat(payload.model_copy(update={"thread_id": thread_id}))
+            try:
+                api_resp = _execute_chat(payload.model_copy(update={"thread_id": thread_id}))
+            except Exception as exc:
+                yield _sse_event("error", {"error": str(exc), "thread_id": thread_id})
+                return
             for delta in _stream_word_chunks(api_resp.response.answer):
                 yield _sse_event("token", {"delta": delta})
             for citation in api_resp.response.citations:

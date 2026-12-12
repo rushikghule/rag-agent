@@ -35,6 +35,8 @@ class OllamaSettings(BaseModel):
     embedding_dimension: int = Field(default=1024, ge=1)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     seed: int = 42
+    think: bool = False
+    timeout_seconds: float = Field(default=120.0, gt=0.0)
 
 
 class ChunkingSettings(BaseModel):
@@ -87,7 +89,7 @@ class AgentSettings(BaseModel):
 
     max_steps: int = Field(default=12, ge=3)
     max_retries: int = Field(default=2, ge=0)
-    timeout_seconds: float = Field(default=30.0, gt=0.0)
+    timeout_seconds: float = Field(default=180.0, gt=0.0)
     token_budget: int = Field(default=8192, ge=128)
     evidence_score_threshold: float = Field(default=0.0, ge=0.0)
     min_relevant_chunks: int = Field(default=1, ge=1)

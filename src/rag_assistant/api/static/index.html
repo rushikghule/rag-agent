@@ -410,6 +410,9 @@
             botDiv.textContent = answerText;
           } else if (evType === "citation") {
             citations.push(payload);
+          } else if (evType === "error") {
+            botDiv.classList.add("declined");
+            botDiv.textContent = "Error: " + (payload.error || "Request failed");
           } else if (evType === "done") {
             donePayload = payload;
             if (payload.response.declined) botDiv.classList.add("declined");

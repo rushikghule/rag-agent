@@ -56,4 +56,5 @@
 | 2026-12-07 | User | Use `rag-agent/` as the Git repository root (`docs/` holds BRD) and enforce clean, standard Python code (strict type hints, docstrings, `ruff`, `pytest`). | Active |
 | 2026-12-07 | User | Selected Option A for FR-14/FR-1: `pypdf` + native MD/TXT structural parser in core deps, `docling` as optional extra (`[project.optional-dependencies].docling`), automatic fallback to `FallbackParser`, and JSON content-hash manifest. | Active |
 | 2026-12-07 | User | Selected `langgraph-checkpoint-sqlite` for FR-11/FR-21 persistent checkpointing and `interrupt()` HITL approval. | Active |
+| 2026-12-12 | Runtime | Live `qwen3.5:4b` run timed out at 60s on `route` due to default thinking mode + CPU/laptop eval latency; set `ollama.think=false`, `ollama.timeout_seconds=120.0`, `agent.timeout_seconds=180.0`, and SSE `error` event handling. | Active |
 

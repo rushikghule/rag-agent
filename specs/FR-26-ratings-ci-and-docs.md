@@ -28,3 +28,4 @@
 1. `FeedbackStore` persists ratings atomically and round-trips `trace` and comments.
 2. `promote_to_golden_set` writes/updates a valid `GoldenExample` loadable by `load_golden_set` and avoids duplicates on repeated promotion.
 3. FastAPI `POST /api/ratings`, `GET /api/ratings`, and `POST /api/ratings/{id}/promote` return expected codes and block path traversal (`400`).
+

@@ -103,6 +103,7 @@ def test_ui_offline_and_health_endpoints(tmp_path: Path) -> None:
         health_res = client.get("/health")
         assert health_res.status_code == 200
         assert health_res.json()["status"] == "healthy"
+        assert client.get("/favicon.ico").status_code == 204
 
     unhealthy_app = create_app(
         settings,
@@ -332,3 +333,26 @@ def test_chat_and_sse_streaming_with_clickable_citations(tmp_path: Path) -> None
         assert promote_res.status_code == 200
         assert promote_res.json()["id"] == f"rated-{rating_id}"
         assert (settings.storage.qdrant_path / "promoted_golden_set.json").is_file()
+
+
+def test_sse_stream_emits_error_event_on_runtime_failure(tmp_path: Path) -> None:
+    """SSE /api/chat/stream emits an `error` event instead of crashing ASGI on LLM faults."""
+    from rag_assistant.agent import ChatGenerationError
+
+    class _FailingChat:
+        def chat(self, messages: Sequence[ChatMessage], *, json_schema: Any = None) -> str:
+            raise ChatGenerationError("Ollama chat request failed: timed out")
+
+    settings = _settings(tmp_path)
+    app = create_app(
+        settings,
+        embedder=_FakeEmbedder(),
+        chat_client=_FailingChat(),
+        http_client=_mock_tags(),
+    )
+    with TestClient(app) as client:
+        res = client.post("/api/chat/stream", json={"question": "Hello?"})
+        assert res.status_code == 200
+        events = _parse_sse(res.text)
+        assert [name for name, _ in events] == ["status", "error"]
+        assert "timed out" in events[1][1]["error"]

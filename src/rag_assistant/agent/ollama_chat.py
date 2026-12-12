@@ -43,16 +43,18 @@ class OllamaChatClient:
         settings: AppSettings,
         *,
         http_client: httpx.Client | None = None,
-        timeout: float = 60.0,
+        timeout: float | None = None,
     ) -> None:
-        if timeout <= 0:
+        resolved_timeout = timeout if timeout is not None else settings.ollama.timeout_seconds
+        if resolved_timeout <= 0:
             raise ValueError("timeout must be > 0")
         self._base_url = settings.ollama.base_url.rstrip("/")
         self._model = settings.ollama.generator_model
         self._temperature = settings.ollama.temperature
         self._seed = settings.ollama.seed
+        self._think = settings.ollama.think
         self._http_client = http_client
-        self._timeout = timeout
+        self._timeout = resolved_timeout
 
     def _post_chat(
         self,
@@ -65,6 +67,7 @@ class OllamaChatClient:
             "model": self._model,
             "messages": [msg.model_dump() for msg in messages],
             "stream": False,
+            "think": self._think,
             "options": {
                 "temperature": self._temperature,
                 "seed": self._seed,

@@ -101,3 +101,4 @@ uv run pytest -v
 ```
 
 All functional requirements are documented in `specs/` and traced in `rule.md`.
+
