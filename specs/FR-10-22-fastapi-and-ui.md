@@ -39,3 +39,4 @@
 4. `POST /api/chat` persists multi-turn history per `thread_id` and `GET /api/corpus/chunks/{chunk_id}` returns full chunk payload for clickable citations.
 5. `POST /api/chat/stream` emits valid SSE `status`, `token`, `citation`, and `done` events.
 6. `DELETE /api/corpus/{source}` and `POST /api/reindex` return `202` `pending_approval`; `POST /api/approvals/{thread_id}` leaves state intact when `approved=false` and executes when `approved=true`.
+

@@ -30,6 +30,13 @@ from rag_assistant.config import (
     ProfileName,
     load_settings,
 )
+from rag_assistant.eval import (
+    EvalBaseline,
+    load_baseline,
+    load_golden_set,
+    run_evaluation,
+    save_baseline,
+)
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
 from rag_assistant.mcp_server import create_mcp_server
@@ -170,6 +177,34 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=8000,
         help="Bind port (defaults to 8000)",
+    )
+
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help="Run golden-set evaluation and check metrics against recorded baseline",
+    )
+    _add_profile_args(eval_parser)
+    eval_parser.add_argument(
+        "--golden-set",
+        type=Path,
+        required=True,
+        help="Path to golden dataset JSON or JSONL file",
+    )
+    eval_parser.add_argument(
+        "--baseline-file",
+        type=Path,
+        default=None,
+        help="Optional baseline JSON file for regression gating",
+    )
+    eval_parser.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="Record evaluated summary metrics as the new baseline JSON",
+    )
+    eval_parser.add_argument(
+        "--skip-health-check",
+        action="store_true",
+        help="Skip Ollama/Qdrant startup health check before evaluating",
     )
 
     return parser
@@ -384,6 +419,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         app = create_app(settings)
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
+
+    if args.command == "eval":
+        settings = load_settings(profile=profile or "eval", config_dir=config_dir)
+        try:
+            if not args.skip_health_check:
+                ensure_healthy(settings)
+            examples = load_golden_set(args.golden_set)
+            baseline = (
+                None
+                if args.update_baseline or args.baseline_file is None
+                else load_baseline(args.baseline_file)
+            )
+            embedder = OllamaEmbedder(settings)
+            retriever = QdrantRetriever(settings, embedder=embedder)
+            chat_client = OllamaChatClient(settings)
+            report = run_evaluation(
+                settings,
+                examples,
+                retriever=retriever,
+                chat_client=chat_client,
+                baseline=baseline,
+            )
+            if args.update_baseline and args.baseline_file is not None:
+                save_baseline(args.baseline_file, EvalBaseline(metrics=report.metrics))
+        except (
+            StartupHealthError,
+            IndexCompatibilityError,
+            EmbeddingError,
+            ChatGenerationError,
+            FileNotFoundError,
+            ValueError,
+        ) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
+        print(report.model_dump_json(indent=2))
+        return 0 if report.passed else 1
 
     parser.error(f"Unsupported command: {args.command}")
     return 2

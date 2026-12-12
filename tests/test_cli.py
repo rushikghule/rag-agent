@@ -10,6 +10,7 @@ import pytest
 
 from rag_assistant.agent import AgentRunResult, AgentTraceStep, Citation, RagResponse
 from rag_assistant.cli import main
+from rag_assistant.eval import EvalReport, EvalSummaryMetrics
 from rag_assistant.health import StartupHealthError
 from rag_assistant.ingest import SyncReport
 from rag_assistant.retrieve import MetadataFilter
@@ -201,3 +202,86 @@ def test_cli_delete_doc_requires_approval(
     assert main(["delete-doc", "temp.md", "--profile", "local", "--yes"]) == 0
     assert not target.exists()
     assert json.loads(capsys.readouterr().out)["status"] == "executed"
+
+
+def test_cli_eval_updates_baseline_and_fails_on_regression(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`eval` exits 0 when passing/updating baseline and 1 on metric regression."""
+    golden_file = tmp_path / "golden.json"
+    golden_file.write_text(
+        json.dumps([{"id": "1", "question": "Hi?", "should_decline": True}]),
+        encoding="utf-8",
+    )
+    baseline_file = tmp_path / "baseline.json"
+    monkeypatch.setenv("RAG_STORAGE__QDRANT_PATH", str(tmp_path / "qdrant"))
+
+    perfect = EvalSummaryMetrics(
+        recall_at_k=1.0,
+        mrr=1.0,
+        faithfulness=1.0,
+        answer_relevancy=1.0,
+        context_precision=1.0,
+        context_recall=1.0,
+        refusal_accuracy=1.0,
+        mean_latency_ms=5.0,
+    )
+    monkeypatch.setattr(
+        "rag_assistant.cli.run_evaluation",
+        lambda settings, examples, retriever, chat_client, baseline: EvalReport(
+            profile=settings.profile,
+            retrieval_mode=settings.retrieval.mode,
+            k=settings.retrieval.top_k,
+            total_examples=len(examples),
+            metrics=perfect,
+            regressions=[],
+            passed=True,
+        ),
+    )
+
+    assert (
+        main(
+            [
+                "eval",
+                "--golden-set",
+                str(golden_file),
+                "--baseline-file",
+                str(baseline_file),
+                "--update-baseline",
+                "--skip-health-check",
+            ]
+        )
+        == 0
+    )
+    assert baseline_file.is_file()
+    assert json.loads(capsys.readouterr().out)["passed"] is True
+
+    # Now mock a regression run -> exit code 1.
+    monkeypatch.setattr(
+        "rag_assistant.cli.run_evaluation",
+        lambda settings, examples, retriever, chat_client, baseline: EvalReport(
+            profile=settings.profile,
+            retrieval_mode=settings.retrieval.mode,
+            k=settings.retrieval.top_k,
+            total_examples=len(examples),
+            metrics=perfect.model_copy(update={"recall_at_k": 0.4}),
+            regressions=["recall_at_k=0.4000 dropped below baseline 1.0000"],
+            passed=False,
+        ),
+    )
+    assert (
+        main(
+            [
+                "eval",
+                "--golden-set",
+                str(golden_file),
+                "--baseline-file",
+                str(baseline_file),
+                "--skip-health-check",
+            ]
+        )
+        == 1
+    )
+    assert json.loads(capsys.readouterr().out)["passed"] is False
