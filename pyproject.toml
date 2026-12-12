@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Local-first Agentic RAG Knowledge Assistant with hybrid retrieval, LangGraph orchestration, MCP tooling, and evaluation."
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi",
     "httpx>=0.28,<1.0",
     "langgraph>=1.0,<2.0",
     "langgraph-checkpoint-sqlite>=3.1.3",

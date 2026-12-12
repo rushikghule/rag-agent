@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,25 +16,13 @@ from rag_assistant.agent.guardrails import (
 from rag_assistant.config import AppSettings, DocType, RetrievalMode
 from rag_assistant.health import run_health_check
 from rag_assistant.ingest.embedder import OllamaEmbedder
-from rag_assistant.ingest.manifest import ManifestStore
+from rag_assistant.ingest.manifest import ManifestStore, validate_relative_corpus_path
 from rag_assistant.retrieve import (
     MetadataFilter,
     QdrantRetriever,
     QdrantVectorIndex,
     QueryEmbedder,
 )
-
-
-def _validate_relative_source(source: str, corpus_dir: Path) -> str:
-    """Validate that ``source`` is a safe corpus-relative POSIX path."""
-    cleaned = source.strip().replace("\\", "/")
-    if not cleaned or Path(cleaned).is_absolute():
-        raise ValueError(f"Invalid relative source path: '{source}'")
-    corpus_root = corpus_dir.resolve()
-    resolved = (corpus_root / cleaned).resolve()
-    if not resolved.is_relative_to(corpus_root) or resolved == corpus_root:
-        raise ValueError(f"Unsafe source path '{source}' outside corpus directory")
-    return resolved.relative_to(corpus_root).as_posix()
 
 
 def create_mcp_server(
@@ -87,7 +74,7 @@ def create_mcp_server(
         screen_tool_call("search_knowledge_base", args_payload, ())
 
         metadata_filter = MetadataFilter(
-            sources=[_validate_relative_source(source, settings.storage.corpus_dir)]
+            sources=[validate_relative_corpus_path(source, settings.storage.corpus_dir)]
             if source
             else None,
             doc_types=[doc_type] if doc_type else None,
@@ -158,7 +145,7 @@ def create_mcp_server(
             {"source": source, "chunk_id": chunk_id, "limit": limit},
             (),
         )
-        safe_source = _validate_relative_source(source, settings.storage.corpus_dir)
+        safe_source = validate_relative_corpus_path(source, settings.storage.corpus_dir)
         chunks = resolved_index.get_chunks(
             source=safe_source,
             chunk_id=chunk_id,

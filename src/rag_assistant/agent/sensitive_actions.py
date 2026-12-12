@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from rag_assistant.agent.guardrails import screen_tool_call
 from rag_assistant.config import AppSettings, reindex_collection
-from rag_assistant.ingest.manifest import ManifestStore
+from rag_assistant.ingest.manifest import ManifestStore, validate_relative_corpus_path
 from rag_assistant.retrieve.models import RetrievedChunk
 from rag_assistant.retrieve.qdrant_store import QdrantVectorIndex
 
@@ -56,11 +56,8 @@ class _SensitiveActionState(TypedDict, total=False):
 
 def _execute_delete_document(target: str, settings: AppSettings) -> str:
     corpus_root = settings.storage.corpus_dir.resolve()
-    candidate = (corpus_root / target).resolve()
-    if not candidate.is_relative_to(corpus_root) or candidate == corpus_root:
-        raise ValueError(f"Unsafe document path '{target}' outside corpus directory")
-
-    rel_path = candidate.relative_to(corpus_root).as_posix()
+    rel_path = validate_relative_corpus_path(target, corpus_root)
+    candidate = (corpus_root / rel_path).resolve()
     manifest_store = ManifestStore(
         settings.storage.qdrant_path,
         settings.storage.collection_name,

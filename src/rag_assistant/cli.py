@@ -155,6 +155,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_profile_args(mcp_parser)
 
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="Start the FastAPI backend and local web chat UI",
+    )
+    _add_profile_args(serve_parser)
+    serve_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind host (defaults to 127.0.0.1)",
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Bind port (defaults to 8000)",
+    )
+
     return parser
 
 
@@ -356,6 +373,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings = load_settings(profile=profile, config_dir=config_dir)
         server = create_mcp_server(settings)
         server.run(transport="stdio")
+        return 0
+
+    if args.command == "serve":
+        import uvicorn
+
+        from rag_assistant.api import create_app
+
+        settings = load_settings(profile=profile, config_dir=config_dir)
+        app = create_app(settings)
+        uvicorn.run(app, host=args.host, port=args.port)
         return 0
 
     parser.error(f"Unsupported command: {args.command}")

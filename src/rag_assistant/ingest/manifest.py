@@ -21,6 +21,18 @@ def sidecar_metadata_path(doc_path: Path) -> Path:
     return Path(f"{doc_path}.meta.json")
 
 
+def validate_relative_corpus_path(source: str, corpus_dir: Path) -> str:
+    """Validate that ``source`` stays strictly within ``corpus_dir`` as a POSIX path."""
+    cleaned = source.strip().replace("\\", "/")
+    if not cleaned or Path(cleaned).is_absolute():
+        raise ValueError(f"Invalid relative source path: '{source}'")
+    corpus_root = corpus_dir.resolve()
+    resolved = (corpus_root / cleaned).resolve()
+    if not resolved.is_relative_to(corpus_root) or resolved == corpus_root:
+        raise ValueError(f"Unsafe source path '{source}' outside corpus directory")
+    return resolved.relative_to(corpus_root).as_posix()
+
+
 def load_document_sidecar(doc_path: Path) -> tuple[date, list[str]]:
     """Load optional sidecar date/tags, falling back to the file's UTC mtime date."""
     default_date = datetime.fromtimestamp(doc_path.stat().st_mtime, tz=UTC).date()

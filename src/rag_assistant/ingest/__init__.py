@@ -15,6 +15,7 @@ from rag_assistant.ingest.manifest import (
     compute_file_sha256,
     load_document_sidecar,
     plan_corpus_sync,
+    validate_relative_corpus_path,
 )
 from rag_assistant.ingest.models import (
     DocType,
@@ -68,4 +69,5 @@ __all__ = [
     "scan_supported_files",
     "sync_corpus",
     "validate_embedder_settings",
+    "validate_relative_corpus_path",
 ]

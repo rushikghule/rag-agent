@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Agentic RAG Knowledge Assistant</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #0b1324;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      height: 100vh;
+    }
+    aside {
+      border-right: 1px solid var(--border);
+      background: var(--panel-alt);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--panel);
+    }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .badge.ok { color: var(--ok); border-color: var(--ok); }
+    .badge.err { color: var(--err); border-color: var(--err); }
+    .badge.warn { color: var(--warn); border-color: var(--warn); }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    h2, h3 { margin: 0 0 8px 0; font-size: 14px; color: var(--accent); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
+    input, select, button {
+      font: inherit;
+      font-size: 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      padding: 7px 10px;
+    }
+    input, select { width: 100%; margin-top: 3px; }
+    button {
+      cursor: pointer;
+      background: #0284c7;
+      border-color: #0284c7;
+      font-weight: 600;
+    }
+    button.secondary { background: var(--panel); border-color: var(--border); }
+    button.danger { background: #b91c1c; border-color: #b91c1c; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .doc-item {
+      border-top: 1px solid var(--border);
+      padding: 8px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .doc-item:first-child { border-top: none; }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      max-width: 820px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-end; background: #1d4ed8; border-color: #2563eb; }
+    .msg.declined { border-color: var(--warn); }
+    .citations { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .cite-btn {
+      font-size: 12px;
+      padding: 4px 8px;
+      background: var(--panel-alt);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+    }
+    .composer {
+      border-top: 1px solid var(--border);
+      padding: 12px 20px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .filters-row {
+      display: grid;
+      grid-template-columns: 1fr 120px 1fr;
+      gap: 8px;
+    }
+    .ask-row { display: flex; gap: 8px; }
+    .ask-row input { flex: 1; margin: 0; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      max-width: 620px;
+      width: 100%;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    pre {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="card">
+      <h3>System Health</h3>
+      <div id="healthStatus" class="badge warn">Checking...</div>
+      <div id="healthDetail" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+    </div>
+
+    <div class="card">
+      <h3>Upload Document</h3>
+      <form id="uploadForm">
+        <label>File (.pdf, .md, .txt)
+          <input id="uploadFile" type="file" accept=".pdf,.md,.markdown,.txt" required />
+        </label>
+        <label>Tags (comma-separated)
+          <input id="uploadTags" type="text" placeholder="policy, security" />
+        </label>
+        <label>Document Date
+          <input id="uploadDate" type="date" />
+        </label>
+        <button type="submit" style="width:100%;margin-top:10px;">Upload &amp; Index</button>
+      </form>
+      <div id="uploadMsg" style="font-size:12px;margin-top:6px;color:var(--muted);"></div>
+    </div>
+
+    <div class="card" style="flex:1;min-height:180px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;">Corpus</h3>
+        <button id="reindexBtn" class="secondary" type="button" style="padding:3px 8px;font-size:12px;">Reindex</button>
+      </div>
+      <div id="corpusList" style="font-size:12px;color:var(--muted);">Loading...</div>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div>
+        <strong>Local Agentic RAG Knowledge Assistant</strong>
+        <span id="threadLabel" style="font-size:12px;color:var(--muted);margin-left:10px;"></span>
+      </div>
+      <button id="newSessionBtn" class="secondary" type="button">New Session</button>
+    </header>
+
+    <div id="messages"></div>
+
+    <form id="chatForm" class="composer">
+      <div class="filters-row">
+        <input id="filterSource" type="text" placeholder="Filter source (e.g. policy.md)" />
+        <select id="filterDocType">
+          <option value="">All types</option>
+          <option value="pdf">PDF</option>
+          <option value="md">Markdown</option>
+          <option value="txt">TXT</option>
+        </select>
+        <input id="filterTag" type="text" placeholder="Filter tag (e.g. security)" />
+      </div>
+      <div class="ask-row">
+        <input id="questionInput" type="text" placeholder="Ask a question grounded in your local corpus..." required />
+        <button id="sendBtn" type="submit">Send</button>
+      </div>
+    </form>
+  </main>
+
+  <div id="citationModal" class="modal-backdrop">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="citeTitle" style="margin:0;">Citation Source</h3>
+        <button id="closeCiteBtn" class="secondary" type="button">Close</button>
+      </div>
+      <div id="citeMeta" style="font-size:12px;color:var(--muted);margin:8px 0;"></div>
+      <pre id="citeExcerpt"></pre>
+    </div>
+  </div>
+
+  <div id="approvalModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Human Approval Required (FR-21)</h3>
+      <p id="approvalPrompt" style="font-size:13px;"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="rejectBtn" class="secondary" type="button">Reject</button>
+        <button id="approveBtn" class="danger" type="button">Approve Action</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let threadId = "ui-" + Math.random().toString(36).slice(2, 10);
+    let pendingThreadId = null;
+
+    function updateThreadLabel() {
+      document.getElementById("threadLabel").textContent = "thread: " + threadId;
+    }
+
+    async function refreshHealth() {
+      const badge = document.getElementById("healthStatus");
+      const detail = document.getElementById("healthDetail");
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        badge.textContent = data.status.toUpperCase();
+        badge.className = "badge " + (data.status === "healthy" ? "ok" : "err");
+        detail.textContent = data.pull_commands && data.pull_commands.length
+          ? "Missing: " + data.pull_commands.join(" && ")
+          : "Ollama + Qdrant ready (" + data.profile + ")";
+      } catch (err) {
+        badge.textContent = "UNREACHABLE";
+        badge.className = "badge err";
+        detail.textContent = String(err);
+      }
+    }
+
+    async function refreshCorpus() {
+      const list = document.getElementById("corpusList");
+      const res = await fetch("/api/corpus");
+      const data = await res.json();
+      if (!data.documents.length) {
+        list.textContent = "No documents in corpus.";
+        return;
+      }
+      list.innerHTML = "";
+      for (const doc of data.documents) {
+        const row = document.createElement("div");
+        row.className = "doc-item";
+        const info = document.createElement("div");
+        info.innerHTML = `<strong>${doc.source}</strong><br/>` +
+          `<span class="badge ${doc.status === 'indexed' ? 'ok' : 'warn'}">${doc.status}</span> ` +
+          `<span>${doc.chunk_count} chunks</span>`;
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.className = "danger";
+        del.style.padding = "2px 6px";
+        del.style.fontSize = "11px";
+        del.onclick = () => triggerSensitiveAction("/api/corpus/" + encodeURIComponent(doc.source), "DELETE");
+        row.append(info, del);
+        list.appendChild(row);
+      }
+    }
+
+    async function triggerSensitiveAction(url, method) {
+      const res = await fetch(url, { method });
+      const data = await res.json();
+      if (data.status === "pending_approval") {
+        pendingThreadId = data.thread_id;
+        document.getElementById("approvalPrompt").textContent =
+          `Action: ${data.action} | Target: ${data.target} — ${data.detail}`;
+        document.getElementById("approvalModal").classList.add("open");
+      }
+    }
+
+    async function sendApproval(approved) {
+      if (!pendingThreadId) return;
+      const tid = pendingThreadId;
+      pendingThreadId = null;
+      document.getElementById("approvalModal").classList.remove("open");
+      await fetch(`/api/approvals/${encodeURIComponent(tid)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved }),
+      });
+      await refreshCorpus();
+    }
+
+    async function inspectCitation(cite) {
+      document.getElementById("citeTitle").textContent = `${cite.document} (${cite.chunk_id})`;
+      document.getElementById("citeMeta").textContent =
+        `Page: ${cite.page ?? "n/a"} | Excerpt: ${cite.supporting_excerpt}`;
+      document.getElementById("citeExcerpt").textContent = "Loading chunk...";
+      document.getElementById("citationModal").classList.add("open");
+      try {
+        const res = await fetch("/api/corpus/chunks/" + encodeURIComponent(cite.chunk_id));
+        if (res.ok) {
+          const chunk = await res.json();
+          document.getElementById("citeExcerpt").textContent = chunk.text;
+          return;
+        }
+      } catch (_) {}
+      document.getElementById("citeExcerpt").textContent = cite.supporting_excerpt;
+    }
+
+    function appendMessage(role, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      const container = document.getElementById("messages");
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+      return div;
+    }
+
+    document.getElementById("chatForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("questionInput");
+      const question = input.value.trim();
+      if (!question) return;
+      input.value = "";
+      appendMessage("user", question);
+      const botDiv = appendMessage("assistant", "Thinking...");
+      const source = document.getElementById("filterSource").value.trim();
+      const docType = document.getElementById("filterDocType").value;
+      const tag = document.getElementById("filterTag").value.trim();
+      const filters = {};
+      if (source) filters.sources = [source];
+      if (docType) filters.doc_types = [docType];
+      if (tag) filters.tags = [tag];
+
+      const res = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          thread_id: threadId,
+          filters: Object.keys(filters).length ? filters : null,
+          include_trace: true,
+        }),
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let answerText = "";
+      const citations = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const rawEvent of events) {
+          let evType = "message";
+          let evData = "";
+          for (const line of rawEvent.split("\n")) {
+            if (line.startsWith("event:")) evType = line.slice(6).trim();
+            if (line.startsWith("data:")) evData += line.slice(5).trim();
+          }
+          if (!evData) continue;
+          const payload = JSON.parse(evData);
+          if (evType === "token") {
+            answerText += payload.delta;
+            botDiv.textContent = answerText;
+          } else if (evType === "citation") {
+            citations.push(payload);
+          } else if (evType === "done") {
+            if (payload.response.declined) botDiv.classList.add("declined");
+            if (!answerText) botDiv.textContent = payload.response.answer;
+          }
+        }
+      }
+
+      if (citations.length) {
+        const citeRow = document.createElement("div");
+        citeRow.className = "citations";
+        citations.forEach((cite, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cite-btn";
+          btn.textContent = `[${idx + 1}] ${cite.document}` + (cite.page ? ` p.${cite.page}` : "");
+          btn.onclick = () => inspectCitation(cite);
+          citeRow.appendChild(btn);
+        });
+        botDiv.appendChild(citeRow);
+      }
+    });
+
+    document.getElementById("uploadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fileInput = document.getElementById("uploadFile");
+      if (!fileInput.files.length) return;
+      const fd = new FormData();
+      fd.append("file", fileInput.files[0]);
+      fd.append("tags", document.getElementById("uploadTags").value);
+      const dateVal = document.getElementById("uploadDate").value;
+      if (dateVal) fd.append("doc_date", dateVal);
+      const res = await fetch("/api/corpus/upload", { method: "POST", body: fd });
+      const msg = document.getElementById("uploadMsg");
+      if (res.ok) {
+        const data = await res.json();
+        msg.textContent = `Indexed ${data.ingested_files.join(", ")} (${data.chunks_upserted} chunks).`;
+        fileInput.value = "";
+        await refreshCorpus();
+      } else {
+        const err = await res.json();
+        msg.textContent = `Upload failed: ${err.detail || res.status}`;
+      }
+    });
+
+    document.getElementById("reindexBtn").onclick = () => triggerSensitiveAction("/api/reindex", "POST");
+    document.getElementById("approveBtn").onclick = () => sendApproval(true);
+    document.getElementById("rejectBtn").onclick = () => sendApproval(false);
+    document.getElementById("closeCiteBtn").onclick = () =>
+      document.getElementById("citationModal").classList.remove("open");
+    document.getElementById("newSessionBtn").onclick = () => {
+      threadId = "ui-" + Math.random().toString(36).slice(2, 10);
+      document.getElementById("messages").innerHTML = "";
+      updateThreadLabel();
+    };
+
+    updateThreadLabel();
+    refreshHealth();
+    refreshCorpus();
+  </script>
+</body>
+</html>
