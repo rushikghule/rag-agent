@@ -47,3 +47,4 @@
 3. End-to-end `run_evaluation` evaluates an indexed Qdrant corpus over positive and refusal `GoldenExample`s and records `mean_latency_ms`.
 4. `compare_against_baseline` passes when metrics match/exceed baseline and fails with exact regression descriptions when any metric drops.
 5. CLI `rag-assistant eval` exits `0` on passing/baseline update and `1` on metric regression.
+

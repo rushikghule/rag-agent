@@ -310,3 +310,25 @@ def test_chat_and_sse_streaming_with_clickable_citations(tmp_path: Path) -> None
         clicked = client.get(citation_ev["chunk_url"])
         assert clicked.status_code == 200
         assert clicked.json()["chunk_id"] == "policy.md#c0000"
+
+        # Rate the answer and promote it to the golden set (FR-26).
+        rate_res = client.post(
+            "/api/ratings",
+            json={
+                "thread_id": "web-session-1",
+                "question": "And what port does it use?",
+                "answer": "Ollama runs locally on port 11434.",
+                "rating": "up",
+                "comment": "Accurate port citation.",
+                "cited_sources": ["policy.md"],
+                "cited_chunk_ids": ["policy.md#c0000"],
+            },
+        )
+        assert rate_res.status_code == 201
+        rating_id = rate_res.json()["rating_id"]
+        assert len(client.get("/api/ratings").json()) == 1
+
+        promote_res = client.post(f"/api/ratings/{rating_id}/promote", json={})
+        assert promote_res.status_code == 200
+        assert promote_res.json()["id"] == f"rated-{rating_id}"
+        assert (settings.storage.qdrant_path / "promoted_golden_set.json").is_file()

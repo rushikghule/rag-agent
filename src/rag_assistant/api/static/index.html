@@ -387,6 +387,7 @@
       const decoder = new TextDecoder();
       let buffer = "";
       let answerText = "";
+      let donePayload = null;
       const citations = [];
 
       while (true) {
@@ -410,6 +411,7 @@
           } else if (evType === "citation") {
             citations.push(payload);
           } else if (evType === "done") {
+            donePayload = payload;
             if (payload.response.declined) botDiv.classList.add("declined");
             if (!answerText) botDiv.textContent = payload.response.answer;
           }
@@ -428,6 +430,65 @@
           citeRow.appendChild(btn);
         });
         botDiv.appendChild(citeRow);
+      }
+
+      if (donePayload) {
+        const fbRow = document.createElement("div");
+        fbRow.className = "citations";
+        const commentInput = document.createElement("input");
+        commentInput.type = "text";
+        commentInput.placeholder = "Optional feedback comment...";
+        commentInput.style.flex = "1";
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "secondary";
+        upBtn.textContent = "Helpful";
+        const downBtn = document.createElement("button");
+        downBtn.type = "button";
+        downBtn.className = "secondary";
+        downBtn.textContent = "Not Helpful";
+        const statusSpan = document.createElement("span");
+        statusSpan.style.fontSize = "12px";
+        statusSpan.style.color = "var(--muted)";
+
+        async function submitRating(thumb) {
+          const res = await fetch("/api/ratings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              thread_id: donePayload.thread_id,
+              question,
+              answer: donePayload.response.answer,
+              rating: thumb,
+              comment: commentInput.value.trim(),
+              declined: donePayload.response.declined,
+              cited_sources: citations.map((c) => c.document),
+              cited_chunk_ids: citations.map((c) => c.chunk_id),
+              trace: donePayload.trace || [],
+            }),
+          });
+          if (res.ok) {
+            const saved = await res.json();
+            statusSpan.textContent = "Saved rating (" + saved.rating_id + ")";
+            const promoteBtn = document.createElement("button");
+            promoteBtn.type = "button";
+            promoteBtn.className = "cite-btn";
+            promoteBtn.textContent = "Promote to Golden Set";
+            promoteBtn.onclick = async () => {
+              const pRes = await fetch(`/api/ratings/${encodeURIComponent(saved.rating_id)}/promote`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+              });
+              if (pRes.ok) statusSpan.textContent = "Promoted to golden set.";
+            };
+            fbRow.appendChild(promoteBtn);
+          }
+        }
+        upBtn.onclick = () => submitRating("up");
+        downBtn.onclick = () => submitRating("down");
+        fbRow.append(commentInput, upBtn, downBtn, statusSpan);
+        botDiv.appendChild(fbRow);
       }
     });
 

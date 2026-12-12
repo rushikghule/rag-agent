@@ -8,6 +8,8 @@ from rag_assistant.api.app import (
     ChatRequest,
     CorpusDocumentStatus,
     CorpusListResponse,
+    CreateRatingRequest,
+    PromoteRatingRequest,
     create_app,
 )
 
@@ -17,5 +19,7 @@ __all__ = [
     "ChatRequest",
     "CorpusDocumentStatus",
     "CorpusListResponse",
+    "CreateRatingRequest",
+    "PromoteRatingRequest",
     "create_app",
 ]

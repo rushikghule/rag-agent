@@ -30,6 +30,7 @@ from rag_assistant.agent import (
     run_agent,
 )
 from rag_assistant.config import AppSettings, DocType, IndexCompatibilityError
+from rag_assistant.eval import AnswerRating, FeedbackStore, GoldenExample, RatingThumb
 from rag_assistant.health import run_health_check
 from rag_assistant.ingest import (
     DocumentMetaSidecar,
@@ -102,6 +103,28 @@ class ApprovalDecisionRequest(BaseModel):
 
     approved: bool
     reason: str = ""
+
+
+class CreateRatingRequest(BaseModel):
+    """User rating and comment submission payload (FR-26)."""
+
+    thread_id: str | None = None
+    question: str = Field(min_length=1)
+    answer: str = Field(min_length=1)
+    rating: RatingThumb
+    score: int | None = Field(default=None, ge=1, le=5)
+    comment: str = ""
+    declined: bool = False
+    cited_sources: list[str] = Field(default_factory=list)
+    cited_chunk_ids: list[str] = Field(default_factory=list)
+    trace: list[AgentTraceStep] = Field(default_factory=list)
+
+
+class PromoteRatingRequest(BaseModel):
+    """Request to promote a stored rating into a golden evaluation file."""
+
+    golden_set_path: str | None = None
+    reference_answer: str | None = None
 
 
 def _sse_event(event_name: str, payload: Any) -> str:
@@ -365,5 +388,56 @@ def create_app(
                 settings=settings,
                 checkpointer=checkpointer,
             )
+
+    def _feedback_store() -> FeedbackStore:
+        return FeedbackStore(
+            settings.storage.qdrant_path,
+            settings.storage.collection_name,
+        )
+
+    @app.post("/api/ratings", status_code=201, response_model=AnswerRating)
+    def create_rating(payload: CreateRatingRequest) -> AnswerRating:
+        resolved_score = (
+            payload.score if payload.score is not None else (5 if payload.rating == "up" else 1)
+        )
+        rating = AnswerRating(
+            thread_id=payload.thread_id,
+            question=payload.question,
+            answer=payload.answer,
+            rating=payload.rating,
+            score=resolved_score,
+            comment=payload.comment,
+            declined=payload.declined,
+            cited_sources=payload.cited_sources,
+            cited_chunk_ids=payload.cited_chunk_ids,
+            trace=payload.trace,
+        )
+        return _feedback_store().add(rating)
+
+    @app.get("/api/ratings", response_model=list[AnswerRating])
+    def list_ratings() -> list[AnswerRating]:
+        return _feedback_store().list_all()
+
+    @app.post("/api/ratings/{rating_id}/promote", response_model=GoldenExample)
+    def promote_rating(
+        rating_id: str,
+        payload: PromoteRatingRequest | None = None,
+    ) -> GoldenExample:
+        body = payload or PromoteRatingRequest()
+        base_dir = settings.storage.qdrant_path.resolve()
+        if body.golden_set_path:
+            rel_golden = validate_relative_corpus_path(body.golden_set_path, base_dir)
+            golden_path = (base_dir / rel_golden).resolve()
+        else:
+            golden_path = (base_dir / "promoted_golden_set.json").resolve()
+
+        try:
+            return _feedback_store().promote_to_golden_set(
+                rating_id,
+                golden_path,
+                reference_answer=body.reference_answer,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return app

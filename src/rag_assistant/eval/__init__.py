@@ -1,7 +1,8 @@
-"""Golden-set evaluation harness and regression reporting."""
+"""Golden-set evaluation harness, feedback store, and regression reporting."""
 
 from __future__ import annotations
 
+from rag_assistant.eval.feedback import AnswerRating, FeedbackStore, RatingThumb
 from rag_assistant.eval.metrics import (
     JudgeEvaluator,
     OllamaJudgeEvaluator,
@@ -29,14 +30,17 @@ from rag_assistant.eval.runner import (
 __all__ = [
     "EVAL_BASELINE_SCHEMA_VERSION",
     "GATED_METRIC_NAMES",
+    "AnswerRating",
     "EvalBaseline",
     "EvalReport",
     "EvalSummaryMetrics",
     "ExampleEvalResult",
+    "FeedbackStore",
     "GenerationScores",
     "GoldenExample",
     "JudgeEvaluator",
     "OllamaJudgeEvaluator",
+    "RatingThumb",
     "compare_against_baseline",
     "compute_mrr",
     "compute_recall_at_k",
