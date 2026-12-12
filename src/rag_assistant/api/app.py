@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import queue
+import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -45,6 +47,7 @@ from rag_assistant.ingest import (
     validate_relative_corpus_path,
 )
 from rag_assistant.ingest.sync import DenseEmbedder
+from rag_assistant.logging_utils import configure_logging
 from rag_assistant.retrieve import (
     MetadataFilter,
     QdrantRetriever,
@@ -73,6 +76,7 @@ class ChatApiResponse(BaseModel):
     route: RouteKind | None = None
     retry_count: int = 0
     tokens_used: int = 0
+    total_elapsed_ms: float = 0.0
     trace: list[AgentTraceStep] = Field(default_factory=list)
 
 
@@ -152,6 +156,7 @@ def create_app(
     http_client: httpx.Client | None = None,
 ) -> FastAPI:
     """Create the FastAPI application wired to local RAG components."""
+    configure_logging(settings.logging.level)
     app = FastAPI(
         title="Local Agentic RAG Knowledge Assistant",
         version="0.1.0",
@@ -194,7 +199,11 @@ def create_app(
         status_code = 200 if report.status == "healthy" else 503
         return JSONResponse(status_code=status_code, content=report.model_dump(mode="json"))
 
-    def _execute_chat(payload: ChatRequest) -> ChatApiResponse:
+    def _execute_chat(
+        payload: ChatRequest,
+        *,
+        on_step: Callable[[AgentTraceStep], None] | None = None,
+    ) -> ChatApiResponse:
         if not payload.question.strip():
             raise HTTPException(status_code=400, detail="Question must not be empty")
         thread_id = (payload.thread_id or "").strip() or f"api-{uuid.uuid4().hex[:10]}"
@@ -209,6 +218,7 @@ def create_app(
                 else None,
                 checkpointer=checkpointer,
                 thread_id=thread_id,
+                on_step=on_step,
             )
         return ChatApiResponse(
             thread_id=thread_id,
@@ -216,6 +226,7 @@ def create_app(
             route=result.route,
             retry_count=result.retry_count,
             tokens_used=result.tokens_used,
+            total_elapsed_ms=result.total_elapsed_ms,
             trace=result.trace if payload.include_trace else [],
         )
 
@@ -231,11 +242,37 @@ def create_app(
         def event_stream() -> Iterator[str]:
             thread_id = (payload.thread_id or "").strip() or f"api-{uuid.uuid4().hex[:10]}"
             yield _sse_event("status", {"stage": "running_agent", "thread_id": thread_id})
-            try:
-                api_resp = _execute_chat(payload.model_copy(update={"thread_id": thread_id}))
-            except Exception as exc:
-                yield _sse_event("error", {"error": str(exc), "thread_id": thread_id})
-                return
+            event_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+
+            def _worker() -> None:
+                try:
+                    resp = _execute_chat(
+                        payload.model_copy(update={"thread_id": thread_id}),
+                        on_step=lambda step: event_queue.put(
+                            ("step", step.model_dump(mode="json"))
+                        ),
+                    )
+                    event_queue.put(("result", resp))
+                except Exception as exc:
+                    event_queue.put(("error", str(exc)))
+
+            worker = threading.Thread(target=_worker, daemon=True)
+            worker.start()
+
+            api_resp: ChatApiResponse | None = None
+            while True:
+                kind, data = event_queue.get()
+                if kind == "step":
+                    yield _sse_event("step", data)
+                elif kind == "error":
+                    yield _sse_event("error", {"error": data, "thread_id": thread_id})
+                    return
+                elif kind == "result":
+                    api_resp = data
+                    break
+
+            worker.join(timeout=1.0)
+            assert api_resp is not None
             for delta in _stream_word_chunks(api_resp.response.answer):
                 yield _sse_event("token", {"delta": delta})
             for citation in api_resp.response.citations:

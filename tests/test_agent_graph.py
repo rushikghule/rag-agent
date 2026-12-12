@@ -180,12 +180,19 @@ def test_agent_grade_rewrite_retry_and_verify_succeeds(tmp_path: Path) -> None:
         ]
     )
 
+    seen_nodes: list[str] = []
     result = run_agent(
-        "What is the privacy setup?", settings, retriever=retriever, chat_client=chat
+        "What is the privacy setup?",
+        settings,
+        retriever=retriever,
+        chat_client=chat,
+        on_step=lambda step: seen_nodes.append(step.node),
     )
 
     assert result.response.declined is False
     assert result.retry_count == 1
+    assert result.total_elapsed_ms >= 0.0
+    assert seen_nodes == [s.node for s in result.trace]
     assert retriever.queries == ["privacy setup", "local ollama port"]
     assert result.response.citations[0].chunk_id == "policy.md#c0000"
     assert [s.node for s in result.trace] == [

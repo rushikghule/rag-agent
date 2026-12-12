@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -82,6 +82,7 @@ class AgentRunResult(BaseModel):
     route: RouteKind | None = None
     retry_count: int = 0
     tokens_used: int = 0
+    total_elapsed_ms: float = 0.0
 
 
 class AgentState(TypedDict, total=False):
@@ -210,6 +211,9 @@ def _append_trace(
     chunk_ids = [chunk.chunk_id for chunk in chunks]
     scores = [round(chunk.score, 6) for chunk in chunks]
     elapsed_ms = round((time.monotonic() - node_started_at) * 1000.0, 2)
+    total_elapsed_ms = round(
+        (time.monotonic() - state.get("started_at", node_started_at)) * 1000.0, 2
+    )
     step = AgentTraceStep(
         step_index=step_index,
         node=node,
@@ -220,7 +224,16 @@ def _append_trace(
         tokens_used=tokens_used,
         elapsed_ms=elapsed_ms,
     )
-    logger.info("agent_step=%s", step.model_dump_json())
+    logger.info(
+        "agent_step=%d node=%s elapsed_ms=%.1f total_ms=%.1f tokens=%d chunks=%s decision=%s",
+        step_index,
+        node,
+        elapsed_ms,
+        total_elapsed_ms,
+        tokens_used,
+        chunk_ids,
+        decision,
+    )
     existing.append(step)
     return existing, state.get("steps_taken", 0) + 1
 
@@ -942,6 +955,7 @@ def run_agent(
     filters: MetadataFilter | None = None,
     checkpointer: Any = None,
     thread_id: str | None = None,
+    on_step: Callable[[AgentTraceStep], None] | None = None,
 ) -> AgentRunResult:
     """Execute the compiled LangGraph agentic RAG pipeline and return response + trace."""
     if not question.strip():
@@ -969,6 +983,7 @@ def run_agent(
                 for turn in prior_raw
             ]
 
+    started_at = time.monotonic()
     initial_state: AgentState = {
         "question": question.strip(),
         "history": resolved_history,
@@ -986,21 +1001,42 @@ def run_agent(
         "injection_flagged": False,
         "steps_taken": 0,
         "tokens_used": 0,
-        "started_at": time.monotonic(),
+        "started_at": started_at,
         "trace": [],
     }
 
-    final_state: AgentState = compiled.invoke(initial_state, config=config)
+    final_state: AgentState = initial_state
+    emitted_steps = 0
+    for snapshot_state in compiled.stream(initial_state, config=config, stream_mode="values"):
+        final_state = snapshot_state
+        current_trace = list(snapshot_state.get("trace") or [])
+        while emitted_steps < len(current_trace):
+            if on_step is not None:
+                on_step(current_trace[emitted_steps])
+            emitted_steps += 1
+
+    total_elapsed_ms = round((time.monotonic() - started_at) * 1000.0, 2)
     response = final_state.get("response") or RagResponse(
         answer="I cannot answer this question because the agent terminated without a response.",
         citations=[],
         declined=True,
         refusal_reason="empty_agent_response",
     )
+    trace = list(final_state.get("trace") or [])
+    logger.info(
+        "agent_finished route=%s declined=%s steps=%d retries=%d total_ms=%.1f tokens=%d",
+        final_state.get("route"),
+        response.declined,
+        len(trace),
+        final_state.get("retry_count", 0),
+        total_elapsed_ms,
+        final_state.get("tokens_used", 0),
+    )
     return AgentRunResult(
         response=response,
-        trace=list(final_state.get("trace") or []),
+        trace=trace,
         route=final_state.get("route"),
         retry_count=final_state.get("retry_count", 0),
         tokens_used=final_state.get("tokens_used", 0),
+        total_elapsed_ms=total_elapsed_ms,
     )

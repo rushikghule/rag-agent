@@ -39,6 +39,7 @@ from rag_assistant.eval import (
 )
 from rag_assistant.health import StartupHealthError, ensure_healthy, run_health_check
 from rag_assistant.ingest import EmbeddingError, OllamaEmbedder, sync_corpus
+from rag_assistant.logging_utils import configure_logging
 from rag_assistant.mcp_server import create_mcp_server
 from rag_assistant.retrieve import MetadataFilter, QdrantRetriever
 
@@ -276,11 +277,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "config" and args.config_action == "show":
         settings = load_settings(profile=profile, config_dir=config_dir)
+        configure_logging(settings.logging.level)
         print(settings.model_dump_json(indent=2))
         return 0
 
     if args.command == "reindex":
         settings = load_settings(profile=profile, config_dir=config_dir)
+        configure_logging(settings.logging.level)
         req = SensitiveActionRequest(
             action="reindex_corpus",
             target=settings.storage.collection_name,
@@ -331,6 +334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "ingest":
         settings = load_settings(profile=profile, config_dir=config_dir)
+        configure_logging(settings.logging.level)
         try:
             if not args.skip_health_check:
                 ensure_healthy(settings)
@@ -344,6 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "ask":
         settings = load_settings(profile=profile, config_dir=config_dir)
+        configure_logging(settings.logging.level)
         try:
             if not args.skip_health_check:
                 ensure_healthy(settings)
@@ -416,6 +421,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         from rag_assistant.api import create_app
 
         settings = load_settings(profile=profile, config_dir=config_dir)
+        configure_logging(settings.logging.level)
         app = create_app(settings)
         uvicorn.run(app, host=args.host, port=args.port)
         return 0

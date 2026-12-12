@@ -389,6 +389,7 @@
       let answerText = "";
       let donePayload = null;
       const citations = [];
+      const liveSteps = [];
 
       while (true) {
         const { value, done } = await reader.read();
@@ -405,7 +406,13 @@
           }
           if (!evData) continue;
           const payload = JSON.parse(evData);
-          if (evType === "token") {
+          if (evType === "step") {
+            liveSteps.push(payload);
+            const summary = liveSteps
+              .map((s) => `${s.node} (${(s.elapsed_ms / 1000).toFixed(2)}s)`)
+              .join(" -> ");
+            botDiv.textContent = "Running: " + summary;
+          } else if (evType === "token") {
             answerText += payload.delta;
             botDiv.textContent = answerText;
           } else if (evType === "citation") {
@@ -433,6 +440,34 @@
           citeRow.appendChild(btn);
         });
         botDiv.appendChild(citeRow);
+      }
+
+      const traceSteps = (donePayload && donePayload.trace && donePayload.trace.length)
+        ? donePayload.trace
+        : liveSteps;
+      if (traceSteps.length) {
+        const details = document.createElement("details");
+        details.style.marginTop = "10px";
+        details.style.fontSize = "12px";
+        const totalMs = donePayload && typeof donePayload.total_elapsed_ms === "number"
+          ? donePayload.total_elapsed_ms
+          : traceSteps.reduce((acc, s) => acc + (s.elapsed_ms || 0), 0);
+        const summary = document.createElement("summary");
+        summary.style.cursor = "pointer";
+        summary.style.color = "var(--accent)";
+        summary.textContent = `Execution Trace (${traceSteps.length} steps, ${(totalMs / 1000).toFixed(2)}s total)`;
+        const pre = document.createElement("pre");
+        pre.textContent = traceSteps
+          .map(
+            (s) =>
+              `#${s.step_index} [${s.node}] ${s.elapsed_ms.toFixed(1)}ms | tokens=${s.tokens_used} | ${s.decision}` +
+              (s.retrieved_chunk_ids && s.retrieved_chunk_ids.length
+                ? ` | chunks=${s.retrieved_chunk_ids.join(",")}`
+                : "")
+          )
+          .join("\n");
+        details.append(summary, pre);
+        botDiv.appendChild(details);
       }
 
       if (donePayload) {

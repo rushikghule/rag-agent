@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Protocol
 
 from rag_assistant.config import (
@@ -15,6 +17,8 @@ from rag_assistant.retrieve.models import MetadataFilter, RetrievedChunk
 from rag_assistant.retrieve.qdrant_store import QdrantVectorIndex, VectorIndex
 from rag_assistant.retrieve.reranker import ChunkReranker, build_reranker
 from rag_assistant.retrieve.sparse import compute_sparse_vector
+
+logger = logging.getLogger(__name__)
 
 
 class QueryEmbedder(Protocol):
@@ -101,6 +105,7 @@ class QdrantRetriever:
         if not query.strip():
             raise ValueError("Query must not be empty")
 
+        t0 = time.monotonic()
         meta = IndexMetadataStore(
             self._settings.storage.qdrant_path,
             self._settings.storage.collection_name,
@@ -163,7 +168,14 @@ class QdrantRetriever:
             if resolved_threshold > 0.0:
                 chunks = [chunk for chunk in chunks if chunk.score >= resolved_threshold]
 
-        return chunks[:resolved_top_k]
+        final_chunks = chunks[:resolved_top_k]
+        logger.info(
+            "retrieve mode=%s hits=%d elapsed_ms=%.1f",
+            resolved_mode,
+            len(final_chunks),
+            (time.monotonic() - t0) * 1000.0,
+        )
+        return final_chunks
 
 
 class DenseRetriever(QdrantRetriever):

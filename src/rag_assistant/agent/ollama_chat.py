@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol
 
@@ -9,6 +11,8 @@ import httpx
 from pydantic import BaseModel
 
 from rag_assistant.config import AppSettings
+
+logger = logging.getLogger(__name__)
 
 
 class ChatGenerationError(RuntimeError):
@@ -76,18 +80,38 @@ class OllamaChatClient:
         if json_schema is not None:
             body["format"] = json_schema
 
+        t0 = time.monotonic()
         try:
             response = client.post(url, json=body, timeout=self._timeout)
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
+            elapsed_ms = (time.monotonic() - t0) * 1000.0
+            logger.warning(
+                "ollama_chat failed model=%s elapsed_ms=%.1f error=%s",
+                self._model,
+                elapsed_ms,
+                exc,
+            )
             raise ChatGenerationError(
                 f"Ollama chat request failed for model '{self._model}': {exc}"
             ) from exc
 
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
         message = payload.get("message") if isinstance(payload, dict) else None
         if not isinstance(message, dict) or not isinstance(message.get("content"), str):
             raise ChatGenerationError("Ollama /api/chat response missing 'message.content' string")
+        logger.info(
+            "ollama_chat model=%s elapsed_ms=%.1f prompt_eval_count=%s eval_count=%s "
+            "load_ms=%.1f prompt_eval_ms=%.1f eval_ms=%.1f",
+            self._model,
+            elapsed_ms,
+            payload.get("prompt_eval_count"),
+            payload.get("eval_count"),
+            float(payload.get("load_duration") or 0) / 1_000_000.0,
+            float(payload.get("prompt_eval_duration") or 0) / 1_000_000.0,
+            float(payload.get("eval_duration") or 0) / 1_000_000.0,
+        )
         return str(message["content"])
 
     def chat(

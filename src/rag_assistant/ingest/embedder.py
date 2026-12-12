@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Sequence
 
 import httpx
 
 from rag_assistant.config import AppSettings, IndexCompatibilityError
+
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingError(RuntimeError):
@@ -48,6 +52,7 @@ class OllamaEmbedder:
 
     def _embed_batch(self, client: httpx.Client, batch: Sequence[str]) -> list[list[float]]:
         url = f"{self._base_url}/api/embed"
+        t0 = time.monotonic()
         try:
             response = client.post(
                 url,
@@ -57,9 +62,23 @@ class OllamaEmbedder:
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
+            logger.warning(
+                "ollama_embed failed model=%s batch=%d elapsed_ms=%.1f error=%s",
+                self._model_name,
+                len(batch),
+                (time.monotonic() - t0) * 1000.0,
+                exc,
+            )
             raise EmbeddingError(
                 f"Ollama embedding request failed for model '{self._model_name}': {exc}"
             ) from exc
+
+        logger.info(
+            "ollama_embed model=%s batch=%d elapsed_ms=%.1f",
+            self._model_name,
+            len(batch),
+            (time.monotonic() - t0) * 1000.0,
+        )
 
         raw_embeddings = payload.get("embeddings") if isinstance(payload, dict) else None
         if not isinstance(raw_embeddings, list):

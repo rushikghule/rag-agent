@@ -299,9 +299,16 @@ def test_chat_and_sse_streaming_with_clickable_citations(tmp_path: Path) -> None
         events = _parse_sse(stream_res.text)
         event_names = [name for name, _ in events]
         assert "status" in event_names
+        assert "step" in event_names
         assert "token" in event_names
         assert "citation" in event_names
         assert event_names[-1] == "done"
+
+        step_nodes = [data["node"] for name, data in events if name == "step"]
+        assert "route" in step_nodes
+        assert "verify" in step_nodes
+        done_payload = events[-1][1]
+        assert done_payload["total_elapsed_ms"] >= 0.0
 
         citation_ev = next(data for name, data in events if name == "citation")
         assert citation_ev["chunk_id"] == "policy.md#c0000"
@@ -354,5 +361,5 @@ def test_sse_stream_emits_error_event_on_runtime_failure(tmp_path: Path) -> None
         res = client.post("/api/chat/stream", json={"question": "Hello?"})
         assert res.status_code == 200
         events = _parse_sse(res.text)
-        assert [name for name, _ in events] == ["status", "error"]
-        assert "timed out" in events[1][1]["error"]
+        assert [name for name, _ in events] == ["status", "step", "error"]
+        assert "timed out" in events[-1][1]["error"]
